@@ -22,7 +22,8 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-05 | Weekdays as two letters (MO TU WE TH FR SA SU) | "Just the words of the Days"; single letters repeat T and S | agent |
 | 2026-12-05 | Lowercase draws as small caps; accents draw; letters outside A-Z draw as a diamond | The app's own lettering must draw whatever is typed | agent |
 | 2026-12-05 | The browser picks the 10-character slug | The share sheet must open inside the tap, before any network wait | agent |
-| 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com`, repo `jobfinderbyivan/when-r-u-free` | Follows the new name | agent; owner to confirm |
+| 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com` | Follows the new name | agent; owner to confirm |
+| 2026-12-05 | Private repo `jobfinderbyivan/when-r-u-free`, pushed | | owner, in chat ("Yes") |
 | 2026-12-05 | Apps: Tauri 2 recommended, not started | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
