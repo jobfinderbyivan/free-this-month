@@ -1,0 +1,129 @@
+import datetime
+import json
+import os
+import random
+import sqlite3
+import string
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+os.environ["FREE_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+import app  # noqa: E402
+
+TODAY = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
+
+class Api(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = app.make_server(0)
+        cls.base = "http://127.0.0.1:%d" % cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        app._hits.clear()
+
+    def call(self, method, path, obj=None, headers=None):
+        req = urllib.request.Request(self.base + path, method=method, headers=headers or {},
+                                     data=None if obj is None else json.dumps(obj).encode())
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def json(self, *a, **kw):
+        code, _, body = self.call(*a, **kw)
+        return code, json.loads(body)
+
+    def create(self, **kw):
+        obj = {"slug": "".join(random.choice(string.ascii_letters) for _ in range(10)), "start": TODAY, "days": 14, "name": "Mary", "mask": 5}
+        obj.update(kw)
+        return self.json("POST", "/api/schedules", obj)
+
+    def test_create_read_add_edit_delete(self):
+        code, made = self.create(slug="AbCdE12345")
+        self.assertEqual((code, made["slug"]), (201, "AbCdE12345"))
+        self.assertEqual(self.create(slug="AbCdE12345")[0], 409)
+        s = "/api/schedules/" + made["slug"]
+        code, got = self.json("GET", s)
+        self.assertEqual(got, {"start": TODAY, "days": 14, "rows": [{"id": made["id"], "name": "Mary", "mask": 5}]})
+        code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192})
+        self.assertEqual(code, 201)
+        row = "%s/rows/%d" % (s, friend["id"])
+        self.assertEqual(self.json("PUT", row, {"name": "Jo", "mask": 1})[0], 403)
+        self.assertEqual(self.json("PUT", row, {"name": "Jo", "mask": 1}, {"Edit-Token": made["tok"]})[0], 403)
+        self.assertEqual(self.json("PUT", row, {"name": "Joe", "mask": 3}, {"Edit-Token": friend["tok"]})[0], 200)
+        self.assertEqual(self.json("GET", s)[1]["rows"][1], {"id": friend["id"], "name": "Joe", "mask": 3})
+        self.assertEqual(self.json("DELETE", row, headers={"Edit-Token": friend["tok"]})[0], 200)
+        self.assertEqual(len(self.json("GET", s)[1]["rows"]), 1)
+        with sqlite3.connect(app.DB_PATH) as con:  # only a hash of the token is kept
+            self.assertNotIn(made["tok"], json.dumps(con.execute("SELECT * FROM people").fetchall()))
+
+    def test_bad_input_is_refused(self):
+        far = (datetime.date.fromisoformat(TODAY) + datetime.timedelta(days=9)).isoformat()
+        for kw in ({"days": 10}, {"days": True}, {"start": far}, {"start": "soon"}, {"mask": 1 << 14}, {"mask": -1},
+                   {"mask": True}, {"mask": "5"}, {"name": ""}, {"name": "   "}, {"name": "a<b"}, {"name": "x" * 25}, {"name": 7},
+                   {"days": 7, "mask": 1 << 7}, {"slug": "short"}, {"slug": "abc/def123"}, {"slug": None}):
+            app._hits.clear()
+            self.assertEqual(self.create(**kw)[0], 400, kw)
+        self.assertEqual(self.call("POST", "/api/schedules", None, {"Content-Length": "9999"})[0], 413)
+        self.assertEqual(self.json("GET", "/api/schedules/AAAAAAAAAA")[0], 404)
+        self.assertEqual(self.json("POST", "/api/schedules/AAAAAAAAAA/rows", {"name": "Jo", "mask": 1})[0], 404)
+
+    def test_names_are_normalised_like_the_client(self):
+        self.assertEqual(app.clean_name("  Mary \t  Ann "), "Mary Ann")
+        self.assertEqual(app.clean_name("Ｍａｒｙ"), "Mary")
+        self.assertEqual(app.clean_name("José Д あ x_9 #1!"), "José Д あ x_9 #1!")
+        self.assertEqual(app.clean_name("a b " * 12), ("a b " * 12).strip())   # spaces don't count toward 24
+        self.assertIsNone(app.clean_name("ab" * 13))
+
+    def test_expired_schedules_vanish(self):
+        old = (datetime.date.fromisoformat(TODAY) - datetime.timedelta(days=44)).isoformat()  # last day 31 days ago
+        with sqlite3.connect(app.DB_PATH) as con:
+            con.execute("INSERT INTO schedules VALUES('OLDOLDOLD1', ?, 14, 0)", (old,))
+            con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES('OLDOLDOLD1','x',1,'t',0,0)")
+        self.assertEqual(self.json("GET", "/api/schedules/OLDOLDOLD1")[0], 404)
+        self.create()
+        with sqlite3.connect(app.DB_PATH) as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM people WHERE slug='OLDOLDOLD1'").fetchone()[0], 0)
+
+    def test_full_schedule_and_cross_site(self):
+        _, made = self.create()
+        rows = "/api/schedules/%s/rows" % made["slug"]
+        old, app.MAX_PEOPLE = app.MAX_PEOPLE, 2
+        try:
+            self.assertEqual(self.json("POST", rows, {"name": "B", "mask": 1})[0], 201)
+            self.assertEqual(self.json("POST", rows, {"name": "C", "mask": 1})[0], 409)
+        finally:
+            app.MAX_PEOPLE = old
+        self.assertEqual(self.json("POST", rows, {"name": "D", "mask": 1}, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+
+    def test_rate_limit(self):
+        n, per = app.LIMITS["create"]
+        self.assertTrue(all(app.allow("create", "1.2.3.4", 0) for _ in range(n)))
+        self.assertFalse(app.allow("create", "1.2.3.4", 1))
+        self.assertTrue(app.allow("create", "1.2.3.4", per + 1))
+
+    def test_pages_and_health(self):
+        for p in ("/", "/s/AbCdE12345", "/palette"):
+            code, h, body = self.call("GET", p)
+            self.assertEqual(code, 200, p)
+            self.assertIn(b"app.js", body)
+            self.assertIn("font-src 'none'", h["Content-Security-Policy"])
+        self.assertEqual(self.call("GET", "/app.js")[1]["Content-Type"], "text/javascript")
+        self.assertEqual(self.call("GET", "/s/short")[0], 404)
+        code, h = self.json("GET", "/health")
+        self.assertEqual((code, h["ok"]), (200, True))
+
+
+if __name__ == "__main__":
+    unittest.main()

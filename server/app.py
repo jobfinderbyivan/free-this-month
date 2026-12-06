@@ -1,0 +1,349 @@
+"""When R U Free server: serves site/ and the schedules API. Standard library only.
+
+Run:   py -3 server/app.py            (http://localhost:8000, set PORT to change)
+Data:  one SQLite file, DATA_DIR/free.db (default server/free.db; FREE_DB overrides).
+Env:   PORT (8000), HOST (127.0.0.1 locally, 0.0.0.0 in the image), DATA_DIR, TRUST_PROXY=1 behind Railway.
+
+Privacy: no accounts, cookies or logs. Stored: slug, start date, length, and per person the name, the days,
+a SHA-256 of their edit token and two timestamps. IP addresses live only in the in-memory rate limits.
+A schedule is deleted 30 days after its last day.
+"""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import threading
+import time
+import unicodedata
+from collections import defaultdict, deque
+from contextlib import contextmanager
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.path.join(os.path.dirname(HERE), "site")
+DATA_DIR = os.environ.get("DATA_DIR") or HERE
+DB_PATH = os.environ.get("FREE_DB") or os.path.join(DATA_DIR, "free.db")
+COMMIT = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:7] or "local"
+# Only its own files. font-src 'none': every letter on screen is drawn by site/glyphs.js.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'none'; "
+       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+MAX_BODY = 4096
+MAX_CONNS = 100
+MAX_SCHEDULES = 200000
+MAX_PEOPLE = 100         # rows per schedule
+MAX_NAME = 24            # non-space characters, as site/icon.js counts them
+TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
+LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60)}  # per client address, in memory only
+SPECIALS = set("0123456789-_.'&+!?@#")
+SLUG = re.compile(r"^[A-Za-z0-9]{10}$")
+PAGE = re.compile(r"^/(s/[A-Za-z0-9]{10}|palette)?$")
+R_ONE = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})$")
+R_ROWS = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows$")
+R_ROW = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows/([0-9]{1,12})$")
+LIVE = "date(start, '+' || (days + 29) || ' days') >= date('now')"  # 30 days after the last day
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, name TEXT NOT NULL,
+  mask INTEGER NOT NULL, tok TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS people_slug ON people(slug, id);
+"""
+
+
+@contextmanager
+def db():
+    con = sqlite3.connect(DB_PATH, timeout=10)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        yield con
+        con.commit()
+    finally:
+        con.close()  # sqlite3's own `with` only commits; an unclosed file blocks deletes on Windows
+
+
+def expire(con):
+    con.execute("DELETE FROM schedules WHERE NOT (%s)" % LIVE)
+    con.execute("DELETE FROM people WHERE slug NOT IN (SELECT slug FROM schedules)")
+
+
+def init_db():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    with db() as con:
+        con.executescript(SCHEMA)
+        expire(con)
+
+
+def clean_name(s):
+    """The display name, or None. Same rules as site/icon.js: NFKC, collapsed spaces, letters, digits and ten specials."""
+    if not isinstance(s, str):
+        return None
+    s = " ".join(unicodedata.normalize("NFKC", s).split())
+    chars = [c for c in s if c != " "]
+    if not 1 <= len(chars) <= MAX_NAME or any(not (c in SPECIALS or unicodedata.category(c).startswith("L")) for c in chars):
+        return None
+    return s
+
+
+def sha(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+_hits = defaultdict(deque)
+_lock = threading.Lock()
+
+
+def allow(bucket, ip, now=None):
+    n, per = LIMITS[bucket]
+    now = time.monotonic() if now is None else now
+    with _lock:
+        if len(_hits) > 20000:  # bound memory: forget idle clients, and refuse new ones if still full
+            for k in [k for k, v in list(_hits.items()) if not v or now - v[-1] > per]:
+                del _hits[k]
+            if len(_hits) > 20000 and (bucket, ip) not in _hits:
+                return False
+        q = _hits[(bucket, ip)]
+        while q and now - q[0] > per:
+            q.popleft()
+        if len(q) >= n:
+            return False
+        q.append(now)
+        return True
+
+
+class Handler(SimpleHTTPRequestHandler):
+    timeout = 10  # seconds a client may stall mid-request (slowloris)
+    extensions_map = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html"}
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=SITE, **kw)
+
+    # --- plumbing -------------------------------------------------------
+    def log_message(self, *a):  # no access log: it would hold visitor addresses
+        pass
+
+    def ip(self):
+        return (TRUST_PROXY and self.headers.get("X-Real-IP")) or self.client_address[0]
+
+    def version_string(self):
+        return "whenrufree"
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https":
+            self.send_header("Strict-Transport-Security", "max-age=15552000")
+        if not self.path.startswith(("/api/", "/health")):
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def reply(self, code, obj=None):
+        body = json.dumps(obj if obj is not None else {}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > MAX_BODY:
+            self.reply(413, {"error": "too large"})
+            return None
+        try:
+            obj = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            obj = None
+        if not isinstance(obj, dict):
+            self.reply(400, {"error": "bad json"})
+            return None
+        return obj
+
+    def limited(self, bucket):
+        if allow(bucket, self.ip()):
+            return False
+        self.reply(429, {"error": "slow down"})
+        return True
+
+    def fields(self, obj, days):
+        name, mask = clean_name(obj.get("name")), obj.get("mask")
+        if name is None or not isinstance(mask, int) or isinstance(mask, bool) or not 0 <= mask < 1 << days:
+            self.reply(400, {"error": "bad row"})
+            return None
+        return name, mask
+
+    def write(self, route, *args):
+        if self.headers.get("Sec-Fetch-Site") == "cross-site":
+            return self.reply(403, {"error": "cross-site"})
+        if self.limited("create" if route == "create" else "row"):
+            return
+        try:
+            obj = {} if route == "delete" else self.body()
+            if obj is not None:
+                getattr(self, "w_" + route)(obj, *args)
+        except Exception:  # never leave a client hanging; the cause is not echoed back
+            self.reply(500, {"error": "server error"})
+
+    # --- routes ---------------------------------------------------------
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/health":
+            return self.health()
+        if PAGE.match(path):
+            self.path = "/index.html"
+            return super().do_GET()
+        if not path.startswith("/api/"):
+            return super().do_GET()
+        m = R_ONE.match(path)
+        if not m:
+            return self.reply(404, {"error": "not found"})
+        if self.limited("read"):
+            return
+        with db() as con:
+            s = con.execute("SELECT start, days FROM schedules WHERE slug=? AND %s" % LIVE, (m[1],)).fetchone()
+            rows = con.execute("SELECT id, name, mask FROM people WHERE slug=? ORDER BY id", (m[1],)).fetchall()
+        if not s:
+            return self.reply(404, {"error": "not found"})
+        self.reply(200, {"start": s[0], "days": s[1], "rows": [{"id": i, "name": n, "mask": k} for i, n, k in rows]})
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        if path == "/api/schedules":
+            return self.write("create")
+        m = R_ROWS.match(path)
+        if m:
+            return self.write("add", m[1])
+        self.reply(404, {"error": "not found"})
+
+    def do_PUT(self):
+        m = R_ROW.match(urlsplit(self.path).path)
+        return self.write("edit", m[1], int(m[2])) if m else self.reply(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        m = R_ROW.match(urlsplit(self.path).path)
+        return self.write("delete", m[1], int(m[2])) if m else self.reply(404, {"error": "not found"})
+
+    def health(self):
+        """Fixed public fields only. 503 when the data directory is not writable, so a broken deploy never replaces a working one."""
+        try:
+            probe = os.path.join(os.path.dirname(DB_PATH), ".health")
+            with open(probe, "w") as f:
+                f.write(str(time.time()))
+            with db() as con:
+                con.execute("SELECT COUNT(*) FROM schedules").fetchone()
+            free = round(shutil.disk_usage(os.path.dirname(DB_PATH)).free / 1_000_000)
+        except Exception:
+            return self.reply(503, {"ok": False, "commit": COMMIT})
+        self.reply(200, {"ok": True, "commit": COMMIT, "disk_free_mb": free, "warnings": ["disk low"] if free < 100 else []})
+
+    def w_create(self, obj):
+        days = obj.get("days")
+        try:
+            start = datetime.date.fromisoformat(obj.get("start"))
+        except (TypeError, ValueError):
+            start = None
+        # The creator's local date is at most a day off UTC; two days of slack.
+        if days not in (7, 14) or isinstance(days, bool) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
+            return self.reply(400, {"error": "bad schedule"})
+        # The browser picks the slug (10 of [A-Za-z0-9], 59.5 bits) so it can open the share sheet inside the tap.
+        slug = obj.get("slug")
+        if not (isinstance(slug, str) and SLUG.match(slug)):
+            return self.reply(400, {"error": "bad slug"})
+        row = self.fields(obj, days)
+        if not row:
+            return
+        now, tok = int(time.time()), secrets.token_urlsafe(24)
+        with db() as con:
+            expire(con)
+            if con.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
+                return self.reply(503, {"error": "full"})
+            if con.execute("SELECT 1 FROM schedules WHERE slug=?", (slug,)).fetchone():
+                return self.reply(409, {"error": "taken"})
+            con.execute("INSERT INTO schedules VALUES(?,?,?,?)", (slug, start.isoformat(), days, now))
+            cur = con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES(?,?,?,?,?,?)",
+                              (slug, row[0], row[1], sha(tok), now, now))
+        self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})
+
+    def w_add(self, obj, slug):
+        now, tok = int(time.time()), secrets.token_urlsafe(24)
+        with db() as con:
+            s = con.execute("SELECT days FROM schedules WHERE slug=? AND %s" % LIVE, (slug,)).fetchone()
+            if not s:
+                return self.reply(404, {"error": "not found"})
+            row = self.fields(obj, s[0])
+            if not row:
+                return
+            if con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (slug,)).fetchone()[0] >= MAX_PEOPLE:
+                return self.reply(409, {"error": "full"})
+            cur = con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES(?,?,?,?,?,?)",
+                              (slug, row[0], row[1], sha(tok), now, now))
+        self.reply(201, {"id": cur.lastrowid, "tok": tok})
+
+    def owned(self, con, slug, rid):
+        """The schedule's length if the Edit-Token header owns this row, else None (and the reply is sent)."""
+        r = con.execute("SELECT p.tok, s.days FROM people p JOIN schedules s USING(slug) WHERE p.id=? AND p.slug=? AND %s" % LIVE,
+                        (rid, slug)).fetchone()
+        if not r:
+            self.reply(404, {"error": "not found"})
+            return None
+        if not hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or "")):
+            self.reply(403, {"error": "not yours"})
+            return None
+        return r[1]
+
+    def w_edit(self, obj, slug, rid):
+        with db() as con:
+            days = self.owned(con, slug, rid)
+            row = days and self.fields(obj, days)
+            if not row:
+                return
+            con.execute("UPDATE people SET name=?, mask=?, updated=? WHERE id=?", (row[0], row[1], int(time.time()), rid))
+        self.reply(200, {"ok": True})
+
+    def w_delete(self, obj, slug, rid):
+        with db() as con:
+            if not self.owned(con, slug, rid):
+                return
+            con.execute("DELETE FROM people WHERE id=?", (rid,))
+        self.reply(200, {"ok": True})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    slots = threading.BoundedSemaphore(MAX_CONNS)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):  # over the cap: drop, do not queue
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+def make_server(port=8000, host=None):
+    host = host or os.environ.get("HOST", "127.0.0.1")  # the image sets HOST=0.0.0.0; locally only this PC can connect
+    init_db()
+    return Server((host, port), Handler)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    srv = make_server(port)
+    print("When R U Free on http://localhost:%d  (data in %s)" % (port, DB_PATH))
+    srv.serve_forever()

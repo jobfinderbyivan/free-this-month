@@ -1,0 +1,29 @@
+# When R U Free
+
+Wordless two-week availability picker. Spec: `Project title - let's find a time.md` in this folder (vault only, not in git).
+Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py` (http://localhost:8000).
+
+## Rules
+
+- No words on screen except weekday names, day numbers and the NAME placeholder. Controls are icons; hidden `aria-label`s stay.
+- Every visible letter is drawn by `site/glyphs.js`. No font file anywhere (`font-src 'none'`). A new character needs a glyph there.
+- `site/icon.js` tables are frozen: one changed entry changes everyone's icon. `node test/icon.test.js` holds the spec vectors.
+- Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies.
+- Nothing polls: other people's rows reload on `visibilitychange`.
+
+## Decisions
+
+| Date | Decision | Why | From |
+|---|---|---|---|
+| 2026-12-05 | Name "When R U Free"; no text on screen but days, dates and the name field; lettering drawn in code, no existing font | | owner, in chat |
+| 2026-12-05 | Standard-library Python + SQLite on a Railway volume, instead of the spec's Rust, axum and PostgreSQL | No Rust or C toolchain on this PC; house pattern (Interface Eras); one service, no database service: lowest cost | agent, under the owner's "smartest, simplest, low cost-to-host" |
+| 2026-12-05 | Icon math in one JS module that the web and the later app shells share | Same code means identical colours by construction | agent |
+| 2026-12-05 | No home screen or footer: `/` opens a new chart | The home button and footer link were words | agent, from the owner's no-text rule |
+| 2026-12-05 | Weekdays as two letters (MO TU WE TH FR SA SU) | "Just the words of the Days"; single letters repeat T and S | agent |
+| 2026-12-05 | Lowercase draws as small caps; accents draw; letters outside A-Z draw as a diamond | The app's own lettering must draw whatever is typed | agent |
+| 2026-12-05 | The browser picks the 10-character slug | The share sheet must open inside the tap, before any network wait | agent |
+| 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com`, repo `jobfinderbyivan/when-r-u-free` | Follows the new name | agent; owner to confirm |
+| 2026-12-05 | Apps: Tauri 2 recommended, not started | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
+
+Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
+days only, summary row on, device-held edit token, 30-day expiry, light mode only.

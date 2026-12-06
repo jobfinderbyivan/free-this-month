@@ -1,0 +1,6 @@
+*
+!server/
+!site/
+server/free.db*
+server/.health
+**/__pycache__

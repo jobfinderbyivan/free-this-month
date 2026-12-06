@@ -1,0 +1,18 @@
+# Whitelist: only the app and its deploy files reach GitHub. The spec note and .claude/ stay in the vault.
+/*
+!/.gitignore
+!/.dockerignore
+!/Dockerfile
+!/CLAUDE.md
+!/DEPLOY.md
+!/RESEARCH.md
+!/package.json
+!/ship.cmd
+!/ship.ps1
+!/server/
+!/site/
+!/test/
+__pycache__/
+*.pyc
+free.db*
+.health
