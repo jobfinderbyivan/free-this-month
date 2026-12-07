@@ -18,7 +18,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
-const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, touched: false, week: 0 };
+const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
 const store = () => 'wruf:' + S.slug;
 let cols = [], timer = null, tapped = null, seq = 0;
 
@@ -71,7 +71,7 @@ async function load() {
   const me = S.mine && d.rows.find(r => r.id === S.mine.id);
   if (S.mine && !me) forget();
   S.rows = d.rows.filter(r => r !== me);
-  if (me) [S.name, S.mask, S.no, S.touched, input.value] = [me.name, me.mask, me.no || 0, true, me.name];
+  if (me) [S.name, S.mask, S.no, input.value] = [me.name, me.mask, me.no || 0, me.name];
   render();
 }
 
@@ -105,7 +105,10 @@ async function render() {
 
 // Everything that follows from the current state without rebuilding the page.
 function sync() {
-  app.querySelector('.me').classList.toggle('hide', !S.touched);
+  // The name bar shows once one of my days is marked; with a name typed, the bar's line goes and the name stays.
+  const named = !!normalize(S.name);
+  app.querySelector('.me').classList.toggle('hide', !(S.mask || S.no || named));
+  nameEl.classList.toggle('named', named);
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
   const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
   const shown = Math.max(marks ? ((31 - Math.clz32(marks)) / 7 | 0) + 1 : 1, S.week + 1), dots = app.querySelector('.dots');
@@ -131,7 +134,6 @@ function sync() {
 }
 
 function changed() {
-  S.touched = true;
   sync();
   if (S.mine) {
     clearTimeout(timer);
@@ -353,7 +355,7 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.x')) {
     await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
     forget();
-    [S.name, S.mask, S.no, S.touched, input.value] = ['', 0, 0, false, ''];
+    [S.name, S.mask, S.no, input.value] = ['', 0, 0, ''];
     load();
   }
 });
