@@ -259,7 +259,8 @@ class Handler(SimpleHTTPRequestHandler):
         except (TypeError, ValueError):
             start = None
         # The creator's local date is at most a day off UTC; two days of slack.
-        if days not in (7, 14) or isinstance(days, bool) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
+        # New schedules span 28 days and the page shows a week at a time; 7 and 14 are older schedules.
+        if days not in (7, 14, 28) or isinstance(days, bool) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
             return self.reply(400, {"error": "bad schedule"})
         # The browser picks the slug (10 of [A-Za-z0-9], 59.5 bits) so it can open the share sheet inside the tap.
         slug = obj.get("slug")

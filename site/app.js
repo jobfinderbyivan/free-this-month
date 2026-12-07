@@ -8,8 +8,6 @@ const ICON = {
   share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
-  one: '<rect x="3" y="9" width="18" height="6" rx="3" fill="currentColor" stroke="none"/>',
-  two: '<rect x="1" y="9" width="10" height="6" rx="3" fill="currentColor" stroke="none"/><rect x="13" y="9" width="10" height="6" rx="3" fill="currentColor" stroke="none"/>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
@@ -19,7 +17,8 @@ const NEXT = { '': 'yes', yes: 'no', no: '' }, ARIA = { '': 'mixed', yes: 'true'
 const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-');
 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
-const S = { slug: null, start: iso(new Date()), days: 14, rows: [], mine: null, name: '', mask: 0, no: 0, touched: false, week: 0 };
+// A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
+const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, touched: false, week: 0 };
 const store = () => 'wruf:' + S.slug;
 let cols = [], timer = null, paint = null, tapped = null, seq = 0;
 
@@ -98,10 +97,7 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  const len = S.slug ? '' : '<div class="len">' + [7, 14].map(v => `<button data-len="${v}" aria-pressed="${S.days === v}" aria-label="${v} days">${svg(v === 7 ? 'one' : 'two')}</button>`).join('') + '</div>';
-  app.innerHTML = len + `<div class="grid p${S.week}" style="--n:${n}">${h}</div>` +
-    `<div class="dots"${n === 14 ? '' : ' hidden'}>${[0, 1].map(w => `<button data-week="${w}" aria-label="Week ${w + 1}"></button>`).join('')}</div>` +
-    '<button class="go" hidden></button>';
+  app.innerHTML = `<div class="grid p${S.week}">${h}</div><div class="dots"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   showName();
   sync();
@@ -110,7 +106,14 @@ async function render() {
 // Everything that follows from the current state without rebuilding the page.
 function sync() {
   app.querySelector('.me').classList.toggle('hide', !S.touched);
-  app.querySelectorAll('.dots button').forEach(b => b.classList.toggle('on', +b.dataset.week === S.week));
+  // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
+  const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
+  const shown = Math.max(marks ? ((31 - Math.clz32(marks)) / 7 | 0) + 1 : 1, S.week + 1), dots = app.querySelector('.dots');
+  const f = document.activeElement?.dataset?.week;
+  dots.classList.toggle('quiet', shown < 2);
+  dots.innerHTML = Array.from({ length: Math.min(S.days / 7, shown + 1) }, (_, w) =>
+    `<button data-week="${w}" class="${w === S.week ? 'on' : ''}${w < shown ? '' : ' more'}" aria-label="Week ${w + 1}"></button>`).join('');
+  if (f) dots.querySelector(`[data-week="${f}"]`)?.focus();
   const tally = (all, mine) => cols.map(c => S.rows.filter(r => all(r) >> c.i & 1).length + (mine >> c.i & 1));
   const count = tally(r => r.mask, S.mask), nos = tally(r => r.no || 0, S.no);
   const top = Math.max(...count), total = S.rows.length + 1;
@@ -218,6 +221,37 @@ function flash(c) {
   t.addEventListener('animationend', () => t.remove());
 }
 
+// Swipe, trackpad, arrow keys or a dot: one week at a time, from the first week to the schedule's last.
+function setWeek(w) {
+  const g = app.querySelector('.grid'), f = document.activeElement?.closest?.('.c.ed'), was = S.week;
+  w = Math.max(0, Math.min(w, S.days / 7 - 1));
+  if (!g || w === was) return;
+  S.week = w;
+  g.className = 'grid p' + w;
+  void g.offsetWidth;  // restart the slide
+  g.classList.add(w > was ? 'nx' : 'pv');
+  if (f) app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`)?.focus();
+  sync();
+}
+
+// Swipe sideways anywhere except on your own days, where a drag paints.
+let swipe = null, wx = 0, wlast = -1e9, wdone = false;
+app.addEventListener('pointerdown', e => swipe = e.target.closest('.c.ed, .name, button') ? null : [e.clientX, e.clientY]);
+addEventListener('pointerup', e => {
+  if (!swipe) return;
+  const dx = e.clientX - swipe[0], dy = e.clientY - swipe[1];
+  swipe = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
+});
+addEventListener('pointercancel', () => swipe = null);
+app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
+  if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+  e.preventDefault();  // or the browser takes it as back/forward
+  if (e.timeStamp - wlast > 250) [wx, wdone] = [0, false];  // a new gesture moves one week, however long it runs
+  wlast = e.timeStamp;
+  if (!wdone && Math.abs(wx += e.deltaX) > 50) { wdone = true; setWeek(S.week + Math.sign(wx)); }
+}, { passive: false });
+
 // Tap a day to move it one step; drag across days to paint them all the same way.
 app.addEventListener('pointerdown', e => {
   const c = e.target.closest('.c.ed');
@@ -227,7 +261,10 @@ app.addEventListener('pointerdown', e => {
   flip(c);
   tapped = c;
 });
-addEventListener('keydown', () => tapped = null);
+addEventListener('keydown', e => {
+  tapped = null;
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
+});
 addEventListener('pointermove', e => {
   const c = paint !== null && document.elementFromPoint(e.clientX, e.clientY)?.closest('.c.ed');
   if (c) flip(c);
@@ -247,16 +284,8 @@ app.addEventListener('click', async e => {
     flip(b);
     paint = null;
     changed();
-  } else if (b.dataset.len) {
-    S.days = +b.dataset.len;
-    S.mask &= (1 << S.days) - 1;
-    S.no &= (1 << S.days) - 1;
-    S.week = 0;
-    render();
   } else if (b.dataset.week) {
-    S.week = +b.dataset.week;
-    app.querySelector('.grid').className = 'grid p' + S.week;
-    sync();
+    setWeek(+b.dataset.week);
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.x')) {

@@ -1,6 +1,6 @@
 # When R U Free
 
-Wordless two-week availability picker. Spec: `Project title - let's find a time.md` in this folder (vault only, not in git).
+Wordless availability picker, one week at a time, up to four weeks. Spec: `Project title - let's find a time.md` in this folder (vault only, not in git).
 Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py` (http://localhost:8000).
 
 ## Rules
@@ -28,6 +28,8 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-06 | Days cycle tentative (default, blank) -> yes (tick, mild green) -> no (X, mild red); TENTATIVE flashes on the way back to blank | | owner, in chat |
 | 2026-12-06 | No-days are a second bitmask (`no` in the API, `nomask` in SQLite) beside `mask`; old rows read as no no-days | Smallest change; old clients and rows keep working | agent |
 | 2026-12-06 | The best-day outline goes to the most-yes days with the fewest no | A day someone said no to shouldn't look best | agent |
+| 2026-12-07 | A schedule starts as one week; swiping moves a week at a time, up to 4 weeks from the start. A week's dot shows for everyone once someone marks a day in it. The 1-week/2-week switch is gone | | owner, in chat |
+| 2026-12-07 | New schedules are stored as 28 days, and the dots come from the saved marks, so nothing new is stored. Expiry stays 30 days after the last day, now the 28th. Trackpad swipes and the arrow keys also move weeks, and a dot for the next week is there for keyboards, hidden until focused | A way through the weeks that isn't a gesture | agent |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.

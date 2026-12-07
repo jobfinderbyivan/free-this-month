@@ -73,9 +73,10 @@ class Api(unittest.TestCase):
         far = (datetime.date.fromisoformat(TODAY) + datetime.timedelta(days=9)).isoformat()
         for kw in ({"days": 10}, {"days": True}, {"start": far}, {"start": "soon"}, {"mask": 1 << 14}, {"mask": -1},
                    {"mask": True}, {"mask": "5"}, {"name": ""}, {"name": "   "}, {"name": "a<b"}, {"name": "x" * 25}, {"name": 7},
-                   {"days": 7, "mask": 1 << 7}, {"no": 1 << 14}, {"no": -1}, {"no": True}, {"no": "2"}, {"mask": 5, "no": 4}, {"slug": "short"}, {"slug": "abc/def123"}, {"slug": None}):
+                   {"days": 7, "mask": 1 << 7}, {"days": 21}, {"days": 28, "mask": 1 << 28}, {"days": 28, "no": 1 << 28}, {"no": 1 << 14}, {"no": -1}, {"no": True}, {"no": "2"}, {"mask": 5, "no": 4}, {"slug": "short"}, {"slug": "abc/def123"}, {"slug": None}):
             app._hits.clear()
             self.assertEqual(self.create(**kw)[0], 400, kw)
+        self.assertEqual(self.create(days=28, mask=1 << 27, no=1)[0], 201)  # the fourth week's last day
         self.assertEqual(self.call("POST", "/api/schedules", None, {"Content-Length": "9999"})[0], 413)
         self.assertEqual(self.json("GET", "/api/schedules/AAAAAAAAAA")[0], 404)
         self.assertEqual(self.json("POST", "/api/schedules/AAAAAAAAAA/rows", {"name": "Jo", "mask": 1})[0], 404)
