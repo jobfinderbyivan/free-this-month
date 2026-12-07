@@ -55,7 +55,7 @@ class Api(unittest.TestCase):
         self.assertEqual(self.create(slug="AbCdE12345")[0], 409)
         s = "/api/schedules/" + made["slug"]
         code, got = self.json("GET", s)
-        self.assertEqual(got, {"start": TODAY, "days": 14, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
+        self.assertEqual(got, {"start": TODAY, "days": 28, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
         code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192, "no": 2})
         self.assertEqual(code, 201)
         row = "%s/rows/%d" % (s, friend["id"])
@@ -97,6 +97,7 @@ class Api(unittest.TestCase):
             app.DB_PATH = keep
         with sqlite3.connect(old) as con:
             self.assertEqual(con.execute("SELECT mask, nomask FROM people").fetchall(), [(1, 0)])
+            self.assertEqual(con.execute("SELECT days FROM schedules").fetchall(), [(28,)])  # two weeks grew to four
 
     def test_names_are_normalised_like_the_client(self):
         self.assertEqual(app.clean_name("  Mary \t  Ann "), "Mary Ann")

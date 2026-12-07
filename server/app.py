@@ -79,6 +79,7 @@ def init_db():
         if "nomask" not in [c[1] for c in con.execute("PRAGMA table_info(people)")]:  # databases made before the no-days
             con.execute("ALTER TABLE people ADD COLUMN nomask INTEGER NOT NULL DEFAULT 0")
         expire(con)
+        con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
 
 
 def clean_name(s):
@@ -259,7 +260,7 @@ class Handler(SimpleHTTPRequestHandler):
         except (TypeError, ValueError):
             start = None
         # The creator's local date is at most a day off UTC; two days of slack.
-        # New schedules span 28 days and the page shows a week at a time; 7 and 14 are older schedules.
+        # Every schedule is stored as 28 days; pages loaded before that may still send 7 or 14.
         if days not in (7, 14, 28) or isinstance(days, bool) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
             return self.reply(400, {"error": "bad schedule"})
         # The browser picks the slug (10 of [A-Za-z0-9], 59.5 bits) so it can open the share sheet inside the tap.
@@ -276,7 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(503, {"error": "full"})
             if con.execute("SELECT 1 FROM schedules WHERE slug=?", (slug,)).fetchone():
                 return self.reply(409, {"error": "taken"})
-            con.execute("INSERT INTO schedules VALUES(?,?,?,?)", (slug, start.isoformat(), days, now))
+            con.execute("INSERT INTO schedules VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
                               (slug, *row, sha(tok), now, now))
         self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})

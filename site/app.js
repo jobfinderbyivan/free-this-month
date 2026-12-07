@@ -221,20 +221,41 @@ function flash(c) {
 }
 
 // Swipe, trackpad, arrow keys or a dot: one week at a time, from the first week to the schedule's last.
+// The week in view slides out the way it was going and the next one slides in from the other side.
+const SLIDE = 160, shift = (x, o = 1) => {
+  const g = app.querySelector('.grid');
+  g?.style.setProperty('--dx', x + 'px');
+  g?.style.setProperty('--o', o);
+};
+let landing = 0, from = 0, refocus = null;
+function land() {
+  clearTimeout(landing);
+  landing = 0;
+  const g = app.querySelector('.grid');
+  g.className = 'grid drag p' + S.week;
+  shift(from, 0);
+  void g.offsetWidth;  // the new week starts off to the side, then slides in
+  g.classList.remove('drag');
+  shift(0);
+  refocus?.focus();
+  refocus = null;
+}
 function setWeek(w) {
   const g = app.querySelector('.grid'), f = document.activeElement?.closest?.('.c.ed'), was = S.week;
   w = Math.max(0, Math.min(w, S.days / 7 - 1));
-  if (!g || w === was) return;
+  if (!g) return;
+  if (w === was) return shift(0);  // no week that way: spring back
   S.week = w;
-  g.className = 'grid p' + w;
-  void g.offsetWidth;  // restart the slide
-  g.classList.add(w > was ? 'nx' : 'pv');
-  if (f) app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`)?.focus();
+  from = w > was ? SLIDE : -SLIDE;
+  shift(-from, 0);
+  clearTimeout(landing);
+  landing = setTimeout(land, 140);  // one-shot, the length of the slide out
+  if (f) refocus = app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`);
   sync();
 }
 
-// A sideways swipe anywhere, your own days included, changes week; a tap on one of your days moves it a step.
-let press = null, wx = 0, wlast = -1e9, wdone = false;
+// A sideways swipe anywhere, your own days included, drags the week and changes it; a tap on one of your days moves it a step.
+let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false;
 app.addEventListener('pointerdown', e => {
   if (e.button || e.target.closest('.name, button:not(.c)')) return press = null;
   const c = e.target.closest('.c.ed');
@@ -243,15 +264,39 @@ app.addEventListener('pointerdown', e => {
     tapped = c;  // the click that follows belongs to this press; a key press clears it, so keyboard clicks still count
   }
   press = [e.clientX, e.clientY, c];
+  drag = false;
 });
+addEventListener('pointermove', e => {
+  const g = app.querySelector('.grid');
+  if (!press || !g) return;
+  const dx = e.clientX - press[0], dy = e.clientY - press[1];
+  if (!drag) {
+    if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
+    drag = true;
+    if (landing) land();
+    g.classList.add('drag');
+  }
+  const end = dx < 0 ? S.week >= S.days / 7 - 1 : S.week <= 0, x = end ? dx / 4 : dx;  // past either end it only gives a little
+  shift(x, 1 - Math.min(Math.abs(x) / SLIDE / 2, .5));
+});
+const letGo = () => {  // ends a drag; true if there was one
+  const was = drag;
+  drag = false;
+  if (was) app.querySelector('.grid').classList.remove('drag');
+  return was;
+};
 addEventListener('pointerup', e => {
   if (!press) return;
-  const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y;
+  const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y, dragged = letGo();
   press = null;
   if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
+  else if (dragged) shift(0);
   else if (c && Math.hypot(dx, dy) < 12) step(c);
 });
-addEventListener('pointercancel', () => press = null);
+addEventListener('pointercancel', () => {
+  press = null;
+  if (letGo()) shift(0);
+});
 app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
   if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
   e.preventDefault();  // or the browser takes it as back/forward
