@@ -6,13 +6,15 @@ body{overflow-x:clip;min-height:100vh;min-height:100dvh;display:grid;place-items
 button{all:unset;cursor:pointer}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 svg.t{display:block;overflow:visible;flex:none}
-main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touch-action:pan-y}
+main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touch-action:pan-y;position:relative}
 
 .grid{display:grid;grid-template-columns:minmax(96px,240px) repeat(7,var(--cell));gap:var(--gap);align-items:center}
 .p0 [data-w]:not([data-w="0"]),.p1 [data-w]:not([data-w="1"]),.p2 [data-w]:not([data-w="2"]),.p3 [data-w]:not([data-w="3"]){display:none}
 /* Only what differs between weeks moves: the dates, the days and the tallies follow the finger. Weekday letters stay. */
-.grid :is(.c,.s),.grid .h svg:last-child{transform:translateX(var(--dx,0px));opacity:var(--o,1);transition:transform .14s ease-out,opacity .14s ease-out,background .15s}
+.grid :is(.c,.s),.grid .h svg:last-child{transform:translateX(var(--dx,0px));transition:transform .22s ease-out,background .15s}
 .drag :is(.c,.s),.drag .h svg:last-child{transition:background .15s}
+.ghost{position:absolute;pointer-events:none}
+.ghost .who,.ghost .h svg:first-child{visibility:hidden}  /* the copy brings only what moves */
 @media (prefers-reduced-motion:reduce){.grid :is(.c,.s),.grid .h svg:last-child{transition:background .15s}}
 .who{position:relative;z-index:1;background:#FCFCFB;display:flex;align-items:center;gap:10px;min-width:0;min-height:var(--cell);font-size:13px;overflow:hidden}
 .ic{position:relative;width:30px;height:30px;border-radius:50%;flex:none;background:#EEEEEC}

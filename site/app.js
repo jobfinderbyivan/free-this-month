@@ -221,68 +221,98 @@ function flash(c) {
 }
 
 // Swipe, trackpad, arrow keys or a dot: one week at a time, from the first week to the schedule's last.
-// The week in view slides out the way it was going and the next one slides in from the other side.
-const SLIDE = 160, shift = (x, o = 1) => {
-  const g = app.querySelector('.grid');
-  g?.style.setProperty('--dx', x + 'px');
-  g?.style.setProperty('--o', o);
+// The week beside comes in next to this one, like pages side by side, from a copy of the grid laid over it. Nothing fades.
+const grid = () => app.querySelector('.grid:not(.ghost)'), shift = (el, x) => el?.style.setProperty('--dx', x + 'px');
+let ghost = null, W = 0, landing = 0, refocus = null;
+const span = g => {  // from one week to the next: seven columns and a gap
+  const h = g.querySelectorAll(`.h[data-w="${S.week}"]`);
+  return h[6].getBoundingClientRect().right - h[0].getBoundingClientRect().left + parseFloat(getComputedStyle(g).columnGap);
 };
-let landing = 0, from = 0, refocus = null;
-function land() {
+function peek(w) {  // week w drawn beside the one in view; no copy when there is no such week
+  const g = grid();
+  if (ghost?.isConnected && ghost.dataset.w == w) return;
+  ghost?.remove();
+  ghost = null;
+  if (!(w >= 0 && w < S.days / 7)) return;
+  ghost = g.cloneNode(true);
+  ghost.className = 'grid ghost drag p' + w;
+  ghost.dataset.w = w;
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, { left: g.offsetLeft + 'px', top: g.offsetTop + 'px', width: g.offsetWidth + 'px' });
+  g.after(ghost);
+}
+function move(x) {  // the week in view at x, the copy one week to its side
+  shift(grid(), x);
+  shift(ghost, x + Math.sign(ghost?.dataset.w - S.week) * W);
+}
+function land() {  // the slide is over: the grid itself shows the new week where the copy was
   clearTimeout(landing);
   landing = 0;
-  const g = app.querySelector('.grid');
+  ghost?.remove();
+  ghost = null;
+  const g = grid();
+  if (!g) return;
   g.className = 'grid drag p' + S.week;
-  shift(from, 0);
-  void g.offsetWidth;  // the new week starts off to the side, then slides in
+  shift(g, 0);
+  void g.offsetWidth;
   g.classList.remove('drag');
-  shift(0);
   refocus?.focus();
   refocus = null;
 }
 function setWeek(w) {
-  const g = app.querySelector('.grid'), f = document.activeElement?.closest?.('.c.ed'), was = S.week;
-  w = Math.max(0, Math.min(w, S.days / 7 - 1));
+  if (landing) land();
+  const g = grid(), f = document.activeElement?.closest?.('.c.ed'), was = S.week;
   if (!g) return;
-  if (w === was) return shift(0);  // no week that way: spring back
-  S.week = w;
-  from = w > was ? SLIDE : -SLIDE;
-  shift(-from, 0);
-  clearTimeout(landing);
-  landing = setTimeout(land, 140);  // one-shot, the length of the slide out
-  if (f) refocus = app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`);
-  sync();
+  w = Math.max(0, Math.min(w, S.days / 7 - 1));
+  if (w === was) move(0);  // no week that way, or not far enough: back into place
+  else {
+    if (!(ghost?.isConnected && ghost.dataset.w == w)) {  // not dragged here: lay the week beside first
+      W = span(g);
+      peek(w);
+      move(0);
+      void ghost.offsetWidth;
+      ghost.classList.remove('drag');
+    }
+    S.week = w;
+    shift(g, Math.sign(was - w) * W);
+    shift(ghost, 0);
+    if (f) refocus = app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`);
+    sync();
+  }
+  landing = setTimeout(land, 240);  // one-shot, just past the slide
 }
 
-// A sideways swipe anywhere, your own days included, drags the week and changes it; a tap on one of your days moves it a step.
+// A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false;
 app.addEventListener('pointerdown', e => {
   if (e.button || e.target.closest('.name, button:not(.c)')) return press = null;
-  const c = e.target.closest('.c.ed');
+  const c = e.target.closest('.c.ed'), sliding = !!landing;
+  if (sliding) land();  // a slide still running ends now; a tap during it marks nothing, the days moved under it
   if (c) {
     e.preventDefault();
     tapped = c;  // the click that follows belongs to this press; a key press clears it, so keyboard clicks still count
   }
-  press = [e.clientX, e.clientY, c];
+  press = [e.clientX, e.clientY, sliding ? null : c];
   drag = false;
 });
 addEventListener('pointermove', e => {
-  const g = app.querySelector('.grid');
+  const g = grid();
   if (!press || !g) return;
   const dx = e.clientX - press[0], dy = e.clientY - press[1];
   if (!drag) {
     if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
     drag = true;
-    if (landing) land();
+    W = span(g);
     g.classList.add('drag');
   }
-  const end = dx < 0 ? S.week >= S.days / 7 - 1 : S.week <= 0, x = end ? dx / 4 : dx;  // past either end it only gives a little
-  shift(x, 1 - Math.min(Math.abs(x) / SLIDE / 2, .5));
+  peek(S.week + (dx < 0 ? 1 : -1));
+  move(ghost ? dx : dx / 4);  // no week that way: it gives a little, then stops
 });
 const letGo = () => {  // ends a drag; true if there was one
   const was = drag;
   drag = false;
-  if (was) app.querySelector('.grid').classList.remove('drag');
+  if (was) [grid(), ghost].forEach(el => el?.classList.remove('drag'));
   return was;
 };
 addEventListener('pointerup', e => {
@@ -290,12 +320,12 @@ addEventListener('pointerup', e => {
   const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y, dragged = letGo();
   press = null;
   if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
-  else if (dragged) shift(0);
+  else if (dragged) setWeek(S.week);
   else if (c && Math.hypot(dx, dy) < 12) step(c);
 });
 addEventListener('pointercancel', () => {
   press = null;
-  if (letGo()) shift(0);
+  if (letGo()) setWeek(S.week);
 });
 app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
   if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
