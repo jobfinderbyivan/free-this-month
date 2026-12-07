@@ -1,4 +1,4 @@
-:root{--ink:#333;--mute:#b5b5b2;--wk0:#DDEDFF;--wk1:#91C3F6;--we0:#FAE4CC;--we1:#E7B375;--cell:44px;--gap:5px}
+:root{--ink:#333;--mute:#b5b5b2;--wk0:#DDEDFF;--we0:#FAE4CC;--yes:#BFE5B3;--no:#F6C3BE;--cell:44px;--gap:5px}
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%}
 body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 14px calc(28px + env(safe-area-inset-bottom));
@@ -14,13 +14,18 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px}
 .ic svg{position:absolute;inset:0;width:100%;height:100%}
 .h{display:grid;justify-items:center;gap:6px;padding-bottom:4px;font-size:13px}
 .h svg:first-child{font-size:9px;color:#808080}
-.c{display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
+.c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
 .c.we{background:var(--we0)}
-.c.on{background:var(--wk1)}
-.c.we.on{background:var(--we1)}
+.c.yes{background:var(--yes)}
+.c.no{background:var(--no)}
 .c.ed{touch-action:none;cursor:pointer}
-.ck{width:46%;height:46%;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0;transform:scale(.6);transition:.15s}
-.on .ck{opacity:.85;transform:none}
+.mk{width:46%;height:46%;fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transform:scale(.6);transition:transform .15s}
+.mk path{opacity:0;transition:opacity .15s}
+.yes .mk,.no .mk{transform:none}
+.yes .ck,.no .xk{opacity:.85}
+.tt{position:absolute;left:50%;bottom:calc(100% + 6px);z-index:1;padding:6px 8px;border-radius:8px;background:var(--ink);color:#fff;
+  font-size:8px;pointer-events:none;transform:translateX(-50%);animation:tt 1.2s ease-out forwards}
+@keyframes tt{0%{opacity:0;transform:translate(-50%,4px)}15%,45%{opacity:1;transform:translate(-50%,0)}30%{opacity:.35}100%{opacity:0}}
 .s{position:relative;height:18px;border-radius:9px;background:#F0F0EE;overflow:hidden}
 .s i{position:absolute;inset:auto 0 0;height:calc(var(--f) * 100%);background:#C8C8C4;transition:height .2s}
 .s.best{box-shadow:inset 0 0 0 2px var(--ink)}

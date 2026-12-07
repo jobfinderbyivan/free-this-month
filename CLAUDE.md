@@ -5,7 +5,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 
 ## Rules
 
-- No words on screen except weekday names, day numbers and the NAME placeholder. Controls are icons; hidden `aria-label`s stay.
+- No words on screen except weekday names, day numbers, the NAME placeholder and TENTATIVE, which flashes only when a day goes back to tentative. Controls are icons; hidden `aria-label`s stay.
 - Every visible letter is drawn by `site/glyphs.js`. No font file anywhere (`font-src 'none'`). A new character needs a glyph there.
 - `site/icon.js` tables are frozen: one changed entry changes everyone's icon. `node test/icon.test.js` holds the spec vectors.
 - Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies.
@@ -25,6 +25,9 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com` | Follows the new name | agent; owner to confirm |
 | 2026-12-05 | Private repo `jobfinderbyivan/when-r-u-free`, pushed | | owner, in chat ("Yes") |
 | 2026-12-05 | Apps: Tauri 2 recommended, not started | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
+| 2026-12-06 | Days cycle tentative (default, blank) -> yes (tick, mild green) -> no (X, mild red); TENTATIVE flashes on the way back to blank | | owner, in chat |
+| 2026-12-06 | No-days are a second bitmask (`no` in the API, `nomask` in SQLite) beside `mask`; old rows read as no no-days | Smallest change; old clients and rows keep working | agent |
+| 2026-12-06 | The best-day outline goes to the most-yes days with the fewest no | A day someone said no to shouldn't look best | agent |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.

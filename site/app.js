@@ -12,11 +12,14 @@ const ICON = {
   two: '<rect x="1" y="9" width="10" height="6" rx="3" fill="currentColor" stroke="none"/><rect x="13" y="9" width="10" height="6" rx="3" fill="currentColor" stroke="none"/>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-const CK = '<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9"/></svg>';
+const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
+// A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
+const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
+const NEXT = { '': 'yes', yes: 'no', no: '' }, ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
 const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-');
 
-// One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask are my row, saved or not.
-const S = { slug: null, start: iso(new Date()), days: 14, rows: [], mine: null, name: '', mask: 0, touched: false, week: 0 };
+// One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
+const S = { slug: null, start: iso(new Date()), days: 14, rows: [], mine: null, name: '', mask: 0, no: 0, touched: false, week: 0 };
 const store = () => 'wruf:' + S.slug;
 let cols = [], timer = null, paint = null, tapped = null, seq = 0;
 
@@ -69,7 +72,7 @@ async function load() {
   const me = S.mine && d.rows.find(r => r.id === S.mine.id);
   if (S.mine && !me) forget();
   S.rows = d.rows.filter(r => r !== me);
-  if (me) [S.name, S.mask, S.touched, input.value] = [me.name, me.mask, true, me.name];
+  if (me) [S.name, S.mask, S.no, S.touched, input.value] = [me.name, me.mask, me.no || 0, true, me.name];
   render();
 }
 
@@ -84,17 +87,17 @@ async function render() {
     const [y, m, dd] = S.start.split('-').map(Number), d = new Date(y, m - 1, dd + i);
     return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d) };
   });
-  const cells = (mask, ed) => cols.map(c => {
-    const on = mask >> c.i & 1, cls = `c${c.we ? ' we' : ''}${on ? ' on' : ''}${ed ? ' ed' : ''}`;
-    return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${!!on}" aria-label="${c.label}">${CK}</button>`
-      : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${!!on}" aria-label="${c.label}">${CK}</div>`;
+  const cells = (mask, no, ed) => cols.map(c => {
+    const d = day(mask, no, c.i), cls = `c${c.we ? ' we' : ''}${d ? ' ' + d : ''}${ed ? ' ed' : ''}`;
+    return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${MK}</button>`
+      : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${c.label}">${MK}</div>`;
   }).join('');
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
   let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
-  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, false);
+  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
-  h += cells(S.mask, true);
+  h += cells(S.mask, S.no, true);
   const len = S.slug ? '' : '<div class="len">' + [7, 14].map(v => `<button data-len="${v}" aria-pressed="${S.days === v}" aria-label="${v} days">${svg(v === 7 ? 'one' : 'two')}</button>`).join('') + '</div>';
   app.innerHTML = len + `<div class="grid p${S.week}" style="--n:${n}">${h}</div>` +
     `<div class="dots"${n === 14 ? '' : ' hidden'}>${[0, 1].map(w => `<button data-week="${w}" aria-label="Week ${w + 1}"></button>`).join('')}</div>` +
@@ -108,14 +111,16 @@ async function render() {
 function sync() {
   app.querySelector('.me').classList.toggle('hide', !S.touched);
   app.querySelectorAll('.dots button').forEach(b => b.classList.toggle('on', +b.dataset.week === S.week));
-  const count = cols.map(c => S.rows.filter(r => r.mask >> c.i & 1).length + (S.mask >> c.i & 1));
+  const tally = (all, mine) => cols.map(c => S.rows.filter(r => all(r) >> c.i & 1).length + (mine >> c.i & 1));
+  const count = tally(r => r.mask, S.mask), nos = tally(r => r.no || 0, S.no);
   const top = Math.max(...count), total = S.rows.length + 1;
+  const least = Math.min(...nos.filter((_, i) => count[i] === top));  // among the most-yes days, the fewest no
   app.querySelectorAll('.s').forEach(s => {
-    const k = count[s.dataset.i];
+    const i = s.dataset.i, k = count[i];
     s.style.setProperty('--f', k / total);
-    s.classList.toggle('best', k > 0 && k === top);
+    s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
   });
-  const go = app.querySelector('.go'), ready = normalize(S.name) && S.mask;
+  const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
   go.dataset.act = S.mine ? 'share' : ready ? (S.slug ? 'save' : 'create') : '';
   go.hidden = !go.dataset.act;
   go.innerHTML = svg(go.dataset.act === 'save' ? 'check' : 'share');
@@ -136,7 +141,7 @@ async function saveMine() {
   const name = normalize(S.name);
   if (!name) return;
   try {
-    await api('PUT', `/${S.slug}/rows/${S.mine.id}`, { name, mask: S.mask }, S.mine.tok);
+    await api('PUT', `/${S.slug}/rows/${S.mine.id}`, { name, mask: S.mask, no: S.no }, S.mine.tok);
   } catch (e) {
     if (e === 403 || e === 404) { forget(); load(); } else oops();
   }
@@ -173,13 +178,13 @@ async function act(go) {
   try {
     let r;
     if (kind === 'create') {
-      const s = slug(), req = api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask });
+      const s = slug(), req = api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
       share(location.origin + '/s/' + s);  // inside the tap, before any await, or browsers refuse
       r = await req;
       S.slug = s;
       history.replaceState(null, '', '/s/' + s);
     } else {
-      r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask });
+      r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no });
     }
     S.mine = { id: r.id, tok: r.tok };
     localStorage.setItem(store(), JSON.stringify(S.mine));
@@ -191,22 +196,34 @@ async function act(go) {
 }
 
 function flip(c) {
-  const i = +c.dataset.i;
-  if (!!(S.mask >> i & 1) === paint) return;
-  S.mask ^= 1 << i;
-  c.classList.toggle('on', paint);
-  c.setAttribute('aria-pressed', paint);
+  const i = +c.dataset.i, b = 1 << i;
+  if (day(S.mask, S.no, i) === paint) return;
+  S.mask = paint === 'yes' ? S.mask | b : S.mask & ~b;
+  S.no = paint === 'no' ? S.no | b : S.no & ~b;
+  c.classList.toggle('yes', paint === 'yes');
+  c.classList.toggle('no', paint === 'no');
+  c.setAttribute('aria-pressed', ARIA[paint]);
+  if (!paint) flash(c);
   navigator.vibrate?.(8);
   S.touched = true;
   sync();
 }
 
-// Tap a day to flip it; drag across days to paint them all the same way.
+// Back to tentative: the word shows for a moment above the day, then the day is blank.
+function flash(c) {
+  app.querySelectorAll('.tt').forEach(e => e.remove());
+  c.insertAdjacentHTML('beforeend', `<span class="tt" aria-hidden="true">${TT}</span>`);
+  const t = c.lastChild, r = t.getBoundingClientRect();
+  t.style.marginLeft = Math.max(0, 6 - r.left) - Math.max(0, r.right - innerWidth + 6) + 'px';  // keep it on screen at the edges
+  t.addEventListener('animationend', () => t.remove());
+}
+
+// Tap a day to move it one step; drag across days to paint them all the same way.
 app.addEventListener('pointerdown', e => {
   const c = e.target.closest('.c.ed');
   if (!c || e.button) return;
   e.preventDefault();
-  paint = !(S.mask >> c.dataset.i & 1);
+  paint = NEXT[day(S.mask, S.no, +c.dataset.i)];
   flip(c);
   tapped = c;
 });
@@ -226,13 +243,14 @@ app.addEventListener('click', async e => {
   if (b === tapped) {
     tapped = null;
   } else if (b.matches('.c.ed')) {  // keyboard; pointers are handled above
-    paint = !(S.mask >> b.dataset.i & 1);
+    paint = NEXT[day(S.mask, S.no, +b.dataset.i)];
     flip(b);
     paint = null;
     changed();
   } else if (b.dataset.len) {
     S.days = +b.dataset.len;
     S.mask &= (1 << S.days) - 1;
+    S.no &= (1 << S.days) - 1;
     S.week = 0;
     render();
   } else if (b.dataset.week) {
@@ -244,7 +262,7 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.x')) {
     await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
     forget();
-    [S.name, S.mask, S.touched, input.value] = ['', 0, false, ''];
+    [S.name, S.mask, S.no, S.touched, input.value] = ['', 0, 0, false, ''];
     load();
   }
 });

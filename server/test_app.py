@@ -55,14 +55,15 @@ class Api(unittest.TestCase):
         self.assertEqual(self.create(slug="AbCdE12345")[0], 409)
         s = "/api/schedules/" + made["slug"]
         code, got = self.json("GET", s)
-        self.assertEqual(got, {"start": TODAY, "days": 14, "rows": [{"id": made["id"], "name": "Mary", "mask": 5}]})
-        code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192})
+        self.assertEqual(got, {"start": TODAY, "days": 14, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
+        code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192, "no": 2})
         self.assertEqual(code, 201)
         row = "%s/rows/%d" % (s, friend["id"])
         self.assertEqual(self.json("PUT", row, {"name": "Jo", "mask": 1})[0], 403)
         self.assertEqual(self.json("PUT", row, {"name": "Jo", "mask": 1}, {"Edit-Token": made["tok"]})[0], 403)
-        self.assertEqual(self.json("PUT", row, {"name": "Joe", "mask": 3}, {"Edit-Token": friend["tok"]})[0], 200)
-        self.assertEqual(self.json("GET", s)[1]["rows"][1], {"id": friend["id"], "name": "Joe", "mask": 3})
+        self.assertEqual(self.json("GET", s)[1]["rows"][1]["no"], 2)
+        self.assertEqual(self.json("PUT", row, {"name": "Joe", "mask": 3, "no": 12}, {"Edit-Token": friend["tok"]})[0], 200)
+        self.assertEqual(self.json("GET", s)[1]["rows"][1], {"id": friend["id"], "name": "Joe", "mask": 3, "no": 12})
         self.assertEqual(self.json("DELETE", row, headers={"Edit-Token": friend["tok"]})[0], 200)
         self.assertEqual(len(self.json("GET", s)[1]["rows"]), 1)
         with sqlite3.connect(app.DB_PATH) as con:  # only a hash of the token is kept
@@ -72,12 +73,29 @@ class Api(unittest.TestCase):
         far = (datetime.date.fromisoformat(TODAY) + datetime.timedelta(days=9)).isoformat()
         for kw in ({"days": 10}, {"days": True}, {"start": far}, {"start": "soon"}, {"mask": 1 << 14}, {"mask": -1},
                    {"mask": True}, {"mask": "5"}, {"name": ""}, {"name": "   "}, {"name": "a<b"}, {"name": "x" * 25}, {"name": 7},
-                   {"days": 7, "mask": 1 << 7}, {"slug": "short"}, {"slug": "abc/def123"}, {"slug": None}):
+                   {"days": 7, "mask": 1 << 7}, {"no": 1 << 14}, {"no": -1}, {"no": True}, {"no": "2"}, {"mask": 5, "no": 4}, {"slug": "short"}, {"slug": "abc/def123"}, {"slug": None}):
             app._hits.clear()
             self.assertEqual(self.create(**kw)[0], 400, kw)
         self.assertEqual(self.call("POST", "/api/schedules", None, {"Content-Length": "9999"})[0], 413)
         self.assertEqual(self.json("GET", "/api/schedules/AAAAAAAAAA")[0], 404)
         self.assertEqual(self.json("POST", "/api/schedules/AAAAAAAAAA/rows", {"name": "Jo", "mask": 1})[0], 404)
+
+    def test_old_database_gains_the_no_days(self):
+        old = os.path.join(tempfile.mkdtemp(), "old.db")
+        with sqlite3.connect(old) as con:
+            con.execute("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, name TEXT NOT NULL,"
+                        " mask INTEGER NOT NULL, tok TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
+            con.execute("CREATE TABLE schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL)")
+            con.execute("INSERT INTO schedules VALUES('x', ?, 14, 0)", (TODAY,))
+            con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES('x','x',1,'t',0,0)")
+        keep, app.DB_PATH = app.DB_PATH, old
+        try:
+            app.init_db()
+            app.init_db()  # twice: the second finds the column already there
+        finally:
+            app.DB_PATH = keep
+        with sqlite3.connect(old) as con:
+            self.assertEqual(con.execute("SELECT mask, nomask FROM people").fetchall(), [(1, 0)])
 
     def test_names_are_normalised_like_the_client(self):
         self.assertEqual(app.clean_name("  Mary \t  Ann "), "Mary Ann")

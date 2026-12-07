@@ -51,7 +51,7 @@ LIVE = "date(start, '+' || (days + 29) || ' days') >= date('now')"  # 30 days af
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, name TEXT NOT NULL,
-  mask INTEGER NOT NULL, tok TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL);
+  mask INTEGER NOT NULL, tok TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, nomask INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS people_slug ON people(slug, id);
 """
 
@@ -76,6 +76,8 @@ def init_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with db() as con:
         con.executescript(SCHEMA)
+        if "nomask" not in [c[1] for c in con.execute("PRAGMA table_info(people)")]:  # databases made before the no-days
+            con.execute("ALTER TABLE people ADD COLUMN nomask INTEGER NOT NULL DEFAULT 0")
         expire(con)
 
 
@@ -178,11 +180,13 @@ class Handler(SimpleHTTPRequestHandler):
         return True
 
     def fields(self, obj, days):
-        name, mask = clean_name(obj.get("name")), obj.get("mask")
-        if name is None or not isinstance(mask, int) or isinstance(mask, bool) or not 0 <= mask < 1 << days:
+        """(name, yes-days, no-days) or None. Each mask has one bit per day; a day in neither is tentative."""
+        name, mask, no = clean_name(obj.get("name")), obj.get("mask"), obj.get("no", 0)
+        ok = lambda m: isinstance(m, int) and not isinstance(m, bool) and 0 <= m < 1 << days
+        if name is None or not ok(mask) or not ok(no) or mask & no:
             self.reply(400, {"error": "bad row"})
             return None
-        return name, mask
+        return name, mask, no
 
     def write(self, route, *args):
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
@@ -213,10 +217,10 @@ class Handler(SimpleHTTPRequestHandler):
             return
         with db() as con:
             s = con.execute("SELECT start, days FROM schedules WHERE slug=? AND %s" % LIVE, (m[1],)).fetchone()
-            rows = con.execute("SELECT id, name, mask FROM people WHERE slug=? ORDER BY id", (m[1],)).fetchall()
+            rows = con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (m[1],)).fetchall()
         if not s:
             return self.reply(404, {"error": "not found"})
-        self.reply(200, {"start": s[0], "days": s[1], "rows": [{"id": i, "name": n, "mask": k} for i, n, k in rows]})
+        self.reply(200, {"start": s[0], "days": s[1], "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -272,8 +276,8 @@ class Handler(SimpleHTTPRequestHandler):
             if con.execute("SELECT 1 FROM schedules WHERE slug=?", (slug,)).fetchone():
                 return self.reply(409, {"error": "taken"})
             con.execute("INSERT INTO schedules VALUES(?,?,?,?)", (slug, start.isoformat(), days, now))
-            cur = con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES(?,?,?,?,?,?)",
-                              (slug, row[0], row[1], sha(tok), now, now))
+            cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
+                              (slug, *row, sha(tok), now, now))
         self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})
 
     def w_add(self, obj, slug):
@@ -287,8 +291,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             if con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (slug,)).fetchone()[0] >= MAX_PEOPLE:
                 return self.reply(409, {"error": "full"})
-            cur = con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES(?,?,?,?,?,?)",
-                              (slug, row[0], row[1], sha(tok), now, now))
+            cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
+                              (slug, *row, sha(tok), now, now))
         self.reply(201, {"id": cur.lastrowid, "tok": tok})
 
     def owned(self, con, slug, rid):
@@ -309,7 +313,7 @@ class Handler(SimpleHTTPRequestHandler):
             row = days and self.fields(obj, days)
             if not row:
                 return
-            con.execute("UPDATE people SET name=?, mask=?, updated=? WHERE id=?", (row[0], row[1], int(time.time()), rid))
+            con.execute("UPDATE people SET name=?, mask=?, nomask=?, updated=? WHERE id=?", (*row, int(time.time()), rid))
         self.reply(200, {"ok": True})
 
     def w_delete(self, obj, slug, rid):
