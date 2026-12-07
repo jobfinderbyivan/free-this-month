@@ -20,7 +20,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, touched: false, week: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, paint = null, tapped = null, seq = 0;
+let cols = [], timer = null, tapped = null, seq = 0;
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -97,7 +97,7 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  app.innerHTML = `<div class="grid p${S.week}">${h}</div><div class="dots"></div><button class="go" hidden></button>`;
+  app.innerHTML = `<div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   showName();
   sync();
@@ -198,18 +198,17 @@ async function act(go) {
   }
 }
 
-function flip(c) {
-  const i = +c.dataset.i, b = 1 << i;
-  if (day(S.mask, S.no, i) === paint) return;
-  S.mask = paint === 'yes' ? S.mask | b : S.mask & ~b;
-  S.no = paint === 'no' ? S.no | b : S.no & ~b;
-  c.classList.toggle('yes', paint === 'yes');
-  c.classList.toggle('no', paint === 'no');
-  c.setAttribute('aria-pressed', ARIA[paint]);
-  if (!paint) flash(c);
+// Move one of my days a step round: tentative -> yes -> no -> tentative.
+function step(c) {
+  const i = +c.dataset.i, b = 1 << i, to = NEXT[day(S.mask, S.no, i)];
+  S.mask = to === 'yes' ? S.mask | b : S.mask & ~b;
+  S.no = to === 'no' ? S.no | b : S.no & ~b;
+  c.classList.toggle('yes', to === 'yes');
+  c.classList.toggle('no', to === 'no');
+  c.setAttribute('aria-pressed', ARIA[to]);
+  if (!to) flash(c);
   navigator.vibrate?.(8);
-  S.touched = true;
-  sync();
+  changed();
 }
 
 // Back to tentative: the word shows for a moment above the day, then the day is blank.
@@ -234,16 +233,25 @@ function setWeek(w) {
   sync();
 }
 
-// Swipe sideways anywhere except on your own days, where a drag paints.
-let swipe = null, wx = 0, wlast = -1e9, wdone = false;
-app.addEventListener('pointerdown', e => swipe = e.target.closest('.c.ed, .name, button') ? null : [e.clientX, e.clientY]);
-addEventListener('pointerup', e => {
-  if (!swipe) return;
-  const dx = e.clientX - swipe[0], dy = e.clientY - swipe[1];
-  swipe = null;
-  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
+// A sideways swipe anywhere, your own days included, changes week; a tap on one of your days moves it a step.
+let press = null, wx = 0, wlast = -1e9, wdone = false;
+app.addEventListener('pointerdown', e => {
+  if (e.button || e.target.closest('.name, button:not(.c)')) return press = null;
+  const c = e.target.closest('.c.ed');
+  if (c) {
+    e.preventDefault();
+    tapped = c;  // the click that follows belongs to this press; a key press clears it, so keyboard clicks still count
+  }
+  press = [e.clientX, e.clientY, c];
 });
-addEventListener('pointercancel', () => swipe = null);
+addEventListener('pointerup', e => {
+  if (!press) return;
+  const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y;
+  press = null;
+  if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
+  else if (c && Math.hypot(dx, dy) < 12) step(c);
+});
+addEventListener('pointercancel', () => press = null);
 app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
   if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
   e.preventDefault();  // or the browser takes it as back/forward
@@ -252,27 +260,9 @@ app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
   if (!wdone && Math.abs(wx += e.deltaX) > 50) { wdone = true; setWeek(S.week + Math.sign(wx)); }
 }, { passive: false });
 
-// Tap a day to move it one step; drag across days to paint them all the same way.
-app.addEventListener('pointerdown', e => {
-  const c = e.target.closest('.c.ed');
-  if (!c || e.button) return;
-  e.preventDefault();
-  paint = NEXT[day(S.mask, S.no, +c.dataset.i)];
-  flip(c);
-  tapped = c;
-});
 addEventListener('keydown', e => {
   tapped = null;
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
-});
-addEventListener('pointermove', e => {
-  const c = paint !== null && document.elementFromPoint(e.clientX, e.clientY)?.closest('.c.ed');
-  if (c) flip(c);
-});
-for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => {
-  if (paint === null) return;
-  paint = null;
-  changed();
 });
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -280,10 +270,7 @@ app.addEventListener('click', async e => {
   if (b === tapped) {
     tapped = null;
   } else if (b.matches('.c.ed')) {  // keyboard; pointers are handled above
-    paint = NEXT[day(S.mask, S.no, +b.dataset.i)];
-    flip(b);
-    paint = null;
-    changed();
+    step(b);
   } else if (b.dataset.week) {
     setWeek(+b.dataset.week);
   } else if (b.matches('.go')) {

@@ -30,6 +30,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-06 | The best-day outline goes to the most-yes days with the fewest no | A day someone said no to shouldn't look best | agent |
 | 2026-12-07 | A schedule starts as one week; swiping moves a week at a time, up to 4 weeks from the start. A week's dot shows for everyone once someone marks a day in it. The 1-week/2-week switch is gone | | owner, in chat |
 | 2026-12-07 | New schedules are stored as 28 days, and the dots come from the saved marks, so nothing new is stored. Expiry stays 30 days after the last day, now the 28th. Trackpad swipes and the arrow keys also move weeks, and a dot for the next week is there for keyboards, hidden until focused | A way through the weeks that isn't a gesture | agent |
+| 2026-12-07 | A sideways swipe anywhere, your own days included, changes week; a tap moves a day one step. Dragging across days no longer paints them, which overrides spec section 2 ("Drag across cells to paint several at once") | The owner's swipes on their days were painting them | owner, in chat ("I try to swipe the squares and they just fill out") |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.
