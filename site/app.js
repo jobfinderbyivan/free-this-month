@@ -1,5 +1,5 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
-import { text } from './glyphs.js';
+import { text, letters } from './glyphs.js';
 import { dust, wordsArt } from './namefont.js';
 
 const app = document.getElementById('app');
@@ -36,7 +36,6 @@ document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEM
 // Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
 // Each letter has its own generator, so its colour doesn't depend on which names happened to be drawn first.
 const LETTER = {}, letterLch = c => (k => LETTER[k] ??= (r => [.72 + .14 * r(), .12 + .06 * r(), O - 100 + 200 * r()])(prng(SEED + k)))(c.toUpperCase().normalize('NFKD')[0]);
-const letterColour = c => ok(...letterLch(c));
 // The name wheel: eight bright wedges across the same side of the colour wheel, a hub, and a pointer that stays put.
 const WEDGE = Array.from({ length: 8 }, (_, i) => [rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30]);  // OKLCH
 document.documentElement.style.setProperty('--pin', ok(...WEDGE[6]));  // today's pin
@@ -55,17 +54,35 @@ const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k
 const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
   + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 4.8 4.4"><path d="M0 0h4.8L2.4 4.4z"/></svg></span>';
 const UP = '<svg viewBox="0 0 4.8 4.4" aria-hidden="true"><path d="M0 4.4h4.8L2.4 0z"/></svg>';  // the wheel's pointer, turned up
-// A square is a selector's frame: four thick corner brackets in the day's colour, and a soft fill inside once it is marked.
+// A square is a selector's frame: four thick corner brackets in the day's colour, nothing inside (the rect lights a selected name).
 // Its + (yes) or x (no) shows only on a new schedule before the wheel gives a name; after that, colour alone.
-const BR = '<svg class="br" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="8" width="28" height="28" rx="7"/>'
-  + '<path d="M3 14A11 11 0 0 1 14 3M30 3A11 11 0 0 1 41 14M41 30A11 11 0 0 1 30 41M14 41A11 11 0 0 1 3 30"/></svg>';
+const BR = '<svg class="br" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="8" width="28" height="28" rx="3"/>'
+  + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26"/></svg>';
+// The toggle at the squares' top left switches this device between the bracket squares and filled ones; its icon is the look in use.
+const LOOK = '<svg class="lk" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26"/></svg>';
+app.classList.toggle('filled', localStorage.getItem('look') === 'filled');
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M12 6v12M6 12h12"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
-// A row's name sits in its first squares, a letter in each (a name over seven letters shares them), over the days' colours.
+// A row's name sits in its first squares, a letter in each (a name over seven letters shares them), over the days' colours,
+// all in one colour, one of the wheel's: names are ranked by the hue of their letters' average colour (in OKLab) against all
+// the wheel's names, and each eighth goes to a wedge in hue order, so every wedge has its names and a name from the wheel wears
+// the wedge it came from.
 const slots = name => {
   const ch = [...normalize(name || '')], per = Math.ceil(ch.length / 7) || 1;
   return Array.from({ length: 7 }, (_, j) => ch.slice(j * per, j * per + per).join('').trim());
 };
-const inSquare = s => `<span class="lt${s ? ' n' + Math.min([...s].length, 3) : ''}">${s ? text(s, letterColour) : ''}</span>`;
+const mean = n => { const ls = [...n].filter(ch => ch.trim()).map(ch => lab(letterLch(ch))); return [0, 1, 2].map(k => ls.reduce((s, v) => s + v[k], 0) / ls.length); };
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const hueOf = n => { const [, a, b] = mean(n); return ((Math.atan2(b, a) * 180 / Math.PI - O) % 360 + 540) % 360 - 180; };
+let HUES;
+const wedgeOf = n => { HUES ??= NAMES.map(hueOf); const h = hueOf(n); return Math.min(7, HUES.filter(v => v < h).length * 8 / NAMES.length | 0); };
+const nameColour = n => ok(...WEDGE[wedgeOf(n)]);
+// Each square's letters are centred on their own height (small caps sit on the baseline; 4.25 is the middle of text()'s viewBox).
+const inSquare = (s, col) => {
+  if (!s) return '<span class="lt"></span>';
+  const [ls] = letters(s), mid = (Math.min(...ls.map(l => l[1])) + Math.max(...ls.map(l => l[1] + 10 * l[3]))) / 2;
+  return `<span class="lt n${Math.min([...s].length, 3)}" style="translate:0 ${((4.25 - mid) / 10).toFixed(3)}em">${text(s, () => col)}</span>`;
+};
 // A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
 const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
 const NEXT = { '': 'yes', yes: 'no', no: '' }, ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
@@ -115,12 +132,12 @@ input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // wh
 // own caret (in the square the next letter goes into). The x that takes my row away shows while I'm editing.
 let holding = false, xDown = false;
 function showName(leaving) {
-  const sl = slots(S.name), n = [...normalize(S.name)].length, on = !leaving && document.activeElement === input;
+  const sl = slots(S.name), col = nameColour(S.name), n = [...normalize(S.name)].length, on = !leaving && document.activeElement === input;
   const all = n > 0 && (holding || on && input.selectionStart === 0 && input.selectionEnd >= input.value.length);
   app.classList.toggle('marks', !S.slug && !n);
   app.querySelectorAll('.c.ed').forEach(c => {
     const j = c.dataset.i % 7, s = sl[j];
-    c.querySelector('.lt').outerHTML = inSquare(s);
+    c.querySelector('.lt').outerHTML = inSquare(s, col);
     c.classList.toggle('sel', all && !!s);
     c.classList.toggle('cur', on && !all && j === Math.min(n, 6));
     c.classList.toggle('end', n > 6);
@@ -158,9 +175,9 @@ async function render() {
     return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d), today: iso(d) === iso(new Date()) };
   });
   const cells = (mask, no, ed, name, who) => {
-    const sl = slots(name);
+    const sl = slots(name), col = name && nameColour(name);
     return cols.map(c => {
-      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = BR + MK + inSquare(sl[c.i % 7]);
+      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = BR + MK + inSquare(sl[c.i % 7], col);
       return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${inner}</button>`
         : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${who}, ${c.label}">${inner}</div>`;
     }).join('');
@@ -171,7 +188,9 @@ async function render() {
   for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
   h += cells(S.mask, S.no, true, S.name);
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
+    + `<button class="spare" aria-label="Spare button" disabled><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8"/></svg></button></div><button class="go" hidden></button>`
+    + `<button class="look" aria-label="Filled squares" aria-pressed="${app.classList.contains('filled')}">${LOOK}</button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
   app.append(input);
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
@@ -284,7 +303,7 @@ function oops() {
 // until it is copied, and once copied it is gone for the rest of the visit.
 function placeLink() {
   if (linkGone || app.querySelector('.link') || !S.slug || !normalize(S.name) || (made ? !linked && Date.now() < linkAt : !S.mine)) return;
-  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${made ? (linked ? '' : ' new') : ' btn'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
+  app.querySelector('.bar').insertAdjacentHTML('afterend', `<button class="link${made ? (linked ? '' : ' new') : ' btn'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
   linked = true;
   drawLink(app.querySelector('.link'));
 }
@@ -369,10 +388,10 @@ const lab = ([l, c, h]) => [l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h *
 function wheelNames() {
   const free = NAMES.filter(n => !S.rows.some(r => r.name === n)), pairs = [], out = [], used = new Set();
   for (const n of free.length ? free : NAMES) {
-    const ls = [...n].map(ch => lab(letterLch(ch))), m = [0, 1, 2].map(k => ls.reduce((s, v) => s + v[k], 0) / ls.length);
-    WEDGE.forEach((w, i) => { const v = lab(w); pairs.push([Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2]), i, n]); });
+    const m = mean(n), k = wedgeOf(n);
+    WEDGE.forEach((w, i) => pairs.push([gap(lab(w), m), i, n, i === k]));
   }
-  pairs.sort((a, b) => a[0] - b[0]);
+  pairs.sort((a, b) => b[3] - a[3] || a[0] - b[0]);  // a name on its own wedge first, so it lands wearing that wedge's colour
   for (const [, i, n] of pairs) if (!out[i] && !used.has(n)) { out[i] = n; used.add(n); }
   for (const [, i, n] of pairs) out[i] ??= n;
   return out;
@@ -598,6 +617,10 @@ app.addEventListener('click', async e => {
     roll();
   } else if (b.matches('.fuse')) {
     lightFuse();
+  } else if (b.matches('.look')) {
+    const f = app.classList.toggle('filled');
+    localStorage.setItem('look', f ? 'filled' : 'brackets');
+    b.setAttribute('aria-pressed', f);
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.link')) {
