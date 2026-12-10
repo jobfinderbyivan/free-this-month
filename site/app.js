@@ -204,6 +204,8 @@ async function render() {
 // Its size says which: a week is one band of wax, 30 days four, a day and 59 seconds shorter stubs. Lit, it melts down as the time
 // runs out (a CSS animation, started part-way through), and its flame flickers now and then. Others see it only while it burns.
 const FUSES = [0, 59, 86400, 604800, 2592000], TALL = [60, 5, 9, 15, 60], WAX = [5, 7, 0, 3, 6];
+const FUSE_SAY = ['Schedule auto delete off', 'Schedule auto deletes in 59 seconds', 'Schedule auto deletes in 1 day',
+  'Schedule auto deletes in 1 week', 'Schedule auto deletes in 30 days'];  // flashed under the candle when its maker taps it
 const FUSE_LABEL = ['No self-destruct', 'Deletes in 59 seconds', 'Deletes in a day', 'Deletes in a week', 'Deletes in 30 days'];
 let fuseQ = Promise.resolve(), fuseT = 0;
 function candle(k) {
@@ -239,6 +241,10 @@ function lightFuse() {
   const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length], tok = S.mine.tok;
   S.endAt = f && Date.now() + f * 1000;
   placeFuse();
+  app.querySelectorAll('.tt').forEach(e => e.remove());
+  app.insertAdjacentHTML('beforeend', `<span class="tt fl" aria-hidden="true">${text(FUSE_SAY[FUSES.indexOf(f)])}</span>`);
+  const t = app.lastChild;
+  t.addEventListener('animationend', () => t.remove());
   fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).catch(() => load());  // one at a time, so the last tap wins
 }
 
