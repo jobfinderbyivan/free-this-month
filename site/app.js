@@ -189,7 +189,8 @@ async function render() {
   h += cells(S.mask, S.no, true, S.name);
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
-    + `<button class="spare" aria-label="Spare button" disabled><svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8"/></svg></button></div><button class="go" hidden></button>`
+    + `<button class="new" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true">'
+    + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26M22 14V30M14 22H30"/></svg></button></div><button class="go" hidden></button>`
     + `<button class="look" aria-label="Filled squares" aria-pressed="${app.classList.contains('filled')}">${LOOK}</button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
   app.append(input);
@@ -617,6 +618,10 @@ app.addEventListener('click', async e => {
     roll();
   } else if (b.matches('.fuse')) {
     lightFuse();
+  } else if (b.matches('.new')) {  // a new schedule, once mine is saved
+    if (making) return;
+    if (timer) { clearTimeout(timer); await saveMine(); }
+    location.href = '/';
   } else if (b.matches('.look')) {
     const f = app.classList.toggle('filled');
     localStorage.setItem('look', f ? 'filled' : 'brackets');
