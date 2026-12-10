@@ -1,5 +1,6 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
+import { nameText } from './namefont.js';
 
 const app = document.getElementById('app');
 
@@ -13,9 +14,9 @@ const H = O + 180;
 const ok = (l, c, h) => '#' + hex([l, c, h * Math.PI / 180]);  // OKLCH, hue in degrees; out-of-range colours are clipped
 const THEME = {
   bg: ok(rnd(.2, .26), rnd(.02, .045), H),    // the page
-  line: ok(rnd(.3, .34), rnd(.025, .05), H),  // tally tracks, the name line
-  dim: ok(rnd(.42, .48), rnd(.03, .06), H),   // tally fill, dots
-  mute: ok(rnd(.62, .68), rnd(.02, .05), H),  // weekday letters, quiet icons
+  line: ok(rnd(.36, .4), rnd(.03, .055), H),  // tally tracks, the name line
+  dim: ok(rnd(.54, .6), rnd(.04, .07), H),    // tally fill, dots
+  mute: ok(rnd(.76, .82), rnd(.03, .06), H),  // weekday letters, quiet icons
   ink: ok(rnd(.9, .95), rnd(.01, .03), H),    // dates, buttons, outlines
   wk0: ok(rnd(.74, .8), rnd(.12, .15), O),    // a day not answered yet
   yes: ok(.82, .19, GREEN),
@@ -26,13 +27,17 @@ for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setPr
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
 // Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
 const LETTER = {}, letterColour = c => LETTER[c.toUpperCase().normalize('NFKD')[0]] ??= ok(rnd(.72, .86), rnd(.12, .18), O + rnd(-100, 100));
+// The name wheel: eight bright wedges across the same side of the colour wheel, a hub, and a pointer that stays put.
+const WHEEL = '<svg class="wheel" viewBox="-12 -13 24 25" aria-hidden="true"><g class="spin">' + Array.from({ length: 8 }, (_, i) => {
+  const p = a => `${+(10.5 * Math.sin(a * Math.PI / 4)).toFixed(2)} ${+(-10.5 * Math.cos(a * Math.PI / 4)).toFixed(2)}`;
+  return `<path fill="${ok(rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30)}" d="M0 0L${p(i)}A10.5 10.5 0 0 1 ${p(i + 1)}Z"/>`;
+}).join('') + '<circle r="2.2"/></g><path class="ptr" d="M-2.4 -12.8H2.4L0 -8.4Z"/></svg>';
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const ICON = {
   share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
-  dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="9" cy="9" r="1.4"/><circle cx="15" cy="9" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="9" cy="15" r="1.4"/><circle cx="15" cy="15" r="1.4"/></g>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
@@ -64,7 +69,7 @@ async function icon(name) {
 }
 
 // The name field: a real input kept invisible, with the typed name shown over it as colours.
-// A name comes only from the dice; after that it can be edited, up to 20 characters.
+// A name comes only from the wheel; after that it can be edited, up to 20 characters.
 const nameEl = document.createElement('label');
 nameEl.className = 'name';
 nameEl.innerHTML = '<input maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"><span class="shown"></span>';
@@ -81,7 +86,7 @@ input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 for (const ev of ['keyup', 'pointerup', 'focus', 'select']) input.addEventListener(ev, () => input.setSelectionRange(1e3, 1e3));
 
 // A name is shown as its colours, one block per letter in order, spaces skipped.
-const colours = name => `<span class="nm">${[...normalize(name)].filter(c => c !== ' ').map(c => `<i style="background:${letterColour(c)}"></i>`).join('')}</span>`;
+const colours = name => nameText(normalize(name), letterColour);
 
 function showName() {
   const caret = '<i class="caret"></i>';
@@ -124,7 +129,7 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  app.innerHTML = `<button class="roll" aria-label="Random name">${svg('dice')}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   showName();
   sync();
@@ -136,7 +141,8 @@ function sync() {
   const named = !!normalize(S.name);
   app.querySelector('.me').classList.toggle('hide', !(S.mask || S.no || named));
   nameEl.classList.toggle('named', named);
-  input.disabled = !named;  // nothing to type into until the dice gives a name; emptied, it waits for the dice again
+  input.disabled = !named;  // nothing to type into until the wheel gives a name; emptied, it waits for the wheel again
+  app.querySelector('.roll').classList.toggle('call', !named);  // no name yet: the wheel wiggles now and then to be tapped
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
   const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
   const shown = Math.max(marks ? ((31 - Math.clz32(marks)) / 7 | 0) + 1 : 1, S.week + 1), dots = app.querySelector('.dots');
@@ -228,7 +234,7 @@ async function act(go) {
   }
 }
 
-// The dice: a random three-letter name for my row, never the one I have or anyone else's here; the die turns a quarter each roll.
+// The wheel: a random three-letter name for my row, never the one I have or anyone else's here, given when the spin stops.
 const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'Amy', 'Ivy', 'Ana', 'Eli', 'Ian',
   'Kai', 'Jay', 'Ray', 'Roy', 'Guy', 'Dan', 'Tim', 'Jim', 'Bob', 'Rob', 'Ted', 'Ned', 'Joe', 'Liz', 'Kim', 'Pam',
   'Meg', 'Sue', 'Ann', 'Abe', 'Gus', 'Hal', 'Sid', 'Rex', 'Rae', 'Lou', 'Lyn', 'Fay', 'May', 'Joy', 'Kit', 'Ada',
@@ -237,13 +243,18 @@ const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'A
   'Sky', 'Tad', 'Val', 'Viv', 'Wes', 'Zac', 'Zed', 'Ace', 'Ira', 'Isa', 'Jed', 'Lev', 'Mel', 'Neo', 'Ren', 'Rue',
   'Sol', 'Tai', 'Vic', 'Abi', 'Ama', 'Aya', 'Bev', 'Cam', 'Deb', 'Dot', 'Eva', 'Flo', 'Gil', 'Ike', 'Jan', 'Kat',
   'Nan', 'Reg', 'Sia', 'Tam', 'Una', 'Zia', 'Ola', 'Oli', 'Teo', 'Ugo', 'Ivo'];
-let rolls = 0;
+let spinning = 0;
 function roll(b) {
-  const free = NAMES.filter(n => n !== S.name && !S.rows.some(r => r.name === n)), pool = free.length ? free : NAMES;
-  S.name = input.value = pool[Math.random() * pool.length | 0];
-  b.style.rotate = ++rolls * 90 + 'deg';
-  showName();
-  changed();
+  if (spinning) return;
+  const g = b.querySelector('.spin'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  g.style.rotate = (parseFloat(g.style.rotate) || 0) + (3 + Math.random()) * 360 + 'deg';  // three turns and a bit
+  spinning = setTimeout(() => {  // one-shot, the length of the spin
+    spinning = 0;
+    const free = NAMES.filter(n => n !== S.name && !S.rows.some(r => r.name === n)), pool = free.length ? free : NAMES;
+    S.name = input.value = pool[Math.random() * pool.length | 0];
+    showName();
+    changed();
+  }, still ? 0 : 1200);
 }
 
 // Move one of my days a step round: tentative -> yes -> no -> tentative.
