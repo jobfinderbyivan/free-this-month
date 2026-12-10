@@ -63,23 +63,38 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 .dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--dim)}
 .dots .on::after{background:var(--ink)}
 .dots.quiet button:not(:focus-visible),.dots .more:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.roll{display:grid;place-items:center;width:52px;height:52px}
-.wheel{width:44px;height:44px;overflow:visible}
-.wheel .spin{transform-box:fill-box;transform-origin:center;transition:rotate 1.2s cubic-bezier(.15,.7,.2,1)}
+.roll{display:grid;place-items:center;width:64px;height:64px;touch-action:manipulation}  /* manipulation: a double tap spins, never zooms */
+.wheel{width:56px;height:56px;overflow:visible}
+.wheel .spin{transform-box:fill-box;transform-origin:center}  /* turned frame by frame in app.js */
 .wheel .spin path{stroke:var(--bg);stroke-width:.6}
 .wheel circle{fill:var(--bg)}
 .wheel .ptr{fill:var(--ink)}
 .roll.call{animation:beckon 3.2s ease-in-out infinite}  /* no name yet: a wiggle every few seconds */
 @keyframes beckon{0%,70%,100%{rotate:0deg}77%{rotate:-16deg}85%{rotate:12deg}93%{rotate:-5deg}}
-@media (prefers-reduced-motion:reduce){.roll.call{animation:none}.wheel .spin{transition:none}}
+@media (prefers-reduced-motion:reduce){.roll.call{animation:none}}
 .link{display:block;padding:12px 14px;font-size:11px;color:var(--ink);max-width:100%;position:relative;z-index:3}  /* above the grid, for the blast */
 .link svg{max-width:100%}
 .link.btn{padding:0}  /* the share button on a schedule you opened */
 .link canvas{display:block;pointer-events:none;transition:opacity .4s}  /* drawn by dust() in site/namefont.js */
 .link canvas.gone{opacity:0;transition:opacity .9s .8s}  /* Copied to Clipboard holds, then fades for good */
-.link.new{animation:flash .6s steps(1),float 1.8s ease-in-out .6s 3}  /* flashes in, hovers about for a bit, then rests */
-@keyframes flash{0%,40%,80%{opacity:0}20%,60%,100%{opacity:1}}
-@keyframes float{0%,100%{translate:0 0}25%{translate:-7px -4px}50%{translate:0 -8px}75%{translate:7px -4px}}
+.link.new{animation:arrive .5s cubic-bezier(.2,.9,.3,1.25) backwards,roam 6s .5s}  /* pops up, roams about like a small animal, then rests */
+@keyframes arrive{0%{opacity:0;translate:0 9px;scale:.5}}
+@keyframes roam{
+  0%{translate:0 0;rotate:0deg;scale:1;animation-timing-function:ease-in-out}
+  4%{rotate:-3deg}8%{rotate:3deg}  /* sniffs */
+  11%{translate:0 0;rotate:0deg;animation-timing-function:cubic-bezier(.3,0,.1,1)}
+  19%{translate:-11px 1px;rotate:-6deg;animation-timing-function:cubic-bezier(.2,0,.4,1)}  /* darts left, leaning in */
+  22%{translate:-12px 0;rotate:1deg}24%{rotate:0deg;animation-timing-function:ease-in-out}  /* stops short */
+  32%{translate:-12px 0;rotate:-2deg}38%{translate:-11px 0;rotate:4deg;animation-timing-function:cubic-bezier(.4,0,.6,1)}  /* looks about */
+  41%{translate:-10px 1px;scale:1.05 .93;rotate:2deg;animation-timing-function:cubic-bezier(.2,.6,.4,1)}  /* crouches */
+  48%{translate:-2px -12px;scale:.97 1.05;rotate:-4deg;animation-timing-function:cubic-bezier(.5,0,.8,.4)}  /* hops */
+  55%{translate:6px 0;scale:1.07 .9;rotate:3deg;animation-timing-function:cubic-bezier(.2,.8,.4,1)}  /* lands, squashed */
+  60%{translate:7px 0;scale:1;rotate:0deg}
+  63%{translate:7px 0;rotate:-5deg;animation-timing-function:linear}65%{rotate:5deg}67%{rotate:-4deg}69%{rotate:3deg}  /* shakes itself off */
+  71%{rotate:-1deg;animation-timing-function:ease-in-out}74%{translate:7px 0;rotate:0deg;animation-timing-function:cubic-bezier(.4,0,.2,1)}
+  86%{translate:0 0;rotate:-2deg}92%{scale:1.03;rotate:0deg;animation-timing-function:ease-in-out}  /* trots home, takes a breath */
+  100%{translate:0 0;rotate:0deg;scale:1}
+}
 @media (prefers-reduced-motion:reduce){.link.new{animation:none}}
 .go{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:var(--ink);color:var(--bg);transition:transform .2s}
 .go[hidden]{display:none}

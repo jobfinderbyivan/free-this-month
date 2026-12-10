@@ -26,11 +26,13 @@ const THEME = {
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
 // Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
-const LETTER = {}, letterColour = c => LETTER[c.toUpperCase().normalize('NFKD')[0]] ??= ok(rnd(.72, .86), rnd(.12, .18), O + rnd(-100, 100));
+const LETTER = {}, letterLch = c => LETTER[c.toUpperCase().normalize('NFKD')[0]] ??= [rnd(.72, .86), rnd(.12, .18), O + rnd(-100, 100)];
+const letterColour = c => ok(...letterLch(c));
 // The name wheel: eight bright wedges across the same side of the colour wheel, a hub, and a pointer that stays put.
+const WEDGE = Array.from({ length: 8 }, (_, i) => [rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30]);  // OKLCH
 const WHEEL = '<svg class="wheel" viewBox="-12 -13 24 25" aria-hidden="true"><g class="spin">' + Array.from({ length: 8 }, (_, i) => {
   const p = a => `${+(10.5 * Math.sin(a * Math.PI / 4)).toFixed(2)} ${+(-10.5 * Math.cos(a * Math.PI / 4)).toFixed(2)}`;
-  return `<path fill="${ok(rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30)}" d="M0 0L${p(i)}A10.5 10.5 0 0 1 ${p(i + 1)}Z"/>`;
+  return `<path fill="${ok(...WEDGE[i])}" d="M0 0L${p(i)}A10.5 10.5 0 0 1 ${p(i + 1)}Z"/>`;
 }).join('') + '<circle r="2.2"/></g><path class="ptr" d="M-2.4 -12.8H2.4L0 -8.4Z"/></svg>';
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -130,6 +132,7 @@ async function render() {
   h += cells(S.mask, S.no, true);
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
+  app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
   sync();
 }
@@ -266,7 +269,7 @@ async function act(go) {
   }
 }
 
-// The wheel: a random three-letter name for my row, never the one I have or anyone else's here, given when the spin stops.
+// The wheel's names: three letters, never anyone else's here.
 const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'Amy', 'Ivy', 'Ana', 'Eli', 'Ian',
   'Kai', 'Jay', 'Ray', 'Roy', 'Guy', 'Dan', 'Tim', 'Jim', 'Bob', 'Rob', 'Ted', 'Ned', 'Joe', 'Liz', 'Kim', 'Pam',
   'Meg', 'Sue', 'Ann', 'Abe', 'Gus', 'Hal', 'Sid', 'Rex', 'Rae', 'Lou', 'Lyn', 'Fay', 'May', 'Joy', 'Kit', 'Ada',
@@ -275,20 +278,66 @@ const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'A
   'Sky', 'Tad', 'Val', 'Viv', 'Wes', 'Zac', 'Zed', 'Ace', 'Ira', 'Isa', 'Jed', 'Lev', 'Mel', 'Neo', 'Ren', 'Rue',
   'Sol', 'Tai', 'Vic', 'Abi', 'Ama', 'Aya', 'Bev', 'Cam', 'Deb', 'Dot', 'Eva', 'Flo', 'Gil', 'Ike', 'Jan', 'Kat',
   'Nan', 'Reg', 'Sia', 'Tam', 'Una', 'Zia', 'Ola', 'Oli', 'Teo', 'Ugo', 'Ivo'];
-let spinning = 0;
-function roll(b) {
-  if (spinning) return;
-  const g = b.querySelector('.spin'), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  g.style.rotate = (parseFloat(g.style.rotate) || 0) + (3 + Math.random()) * 360 + 'deg';  // three turns and a bit
-  spinning = setTimeout(() => {  // one-shot, the length of the spin
-    spinning = 0;
-    const free = NAMES.filter(n => n !== S.name && !S.rows.some(r => r.name === n)), pool = free.length ? free : NAMES;
-    S.name = input.value = pool[Math.random() * pool.length | 0];
-    linkAt = Date.now() + 4000;
-    setTimeout(placeLink, 4000);  // one-shot: the link's entrance, 4 s after the name
-    showName();
-    changed();
-  }, still ? 0 : 1200);
+// Each wedge holds the free name whose colour (its letters' average, in OKLab) is nearest the wedge's: nearest pairs first,
+// no name twice, so the eight names are the eight nearest the eight colours.
+const lab = ([l, c, h]) => [l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)];
+function wheelNames() {
+  const free = NAMES.filter(n => !S.rows.some(r => r.name === n)), pairs = [], out = [], used = new Set();
+  for (const n of free.length >= 8 ? free : NAMES) {
+    const ls = [...n].map(ch => lab(letterLch(ch))), m = [0, 1, 2].map(k => ls.reduce((s, v) => s + v[k], 0) / ls.length);
+    WEDGE.forEach((w, i) => { const v = lab(w); pairs.push([Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2]), i, n]); });
+  }
+  pairs.sort((a, b) => a[0] - b[0]);
+  for (const [, i, n] of pairs) if (!out[i] && !used.has(n)) { out[i] = n; used.add(n); }
+  return out;
+}
+// The wheel is heavy. One tap turns it gently one wedge on (a spring, a touch under critical damping). A second tap within
+// 350 ms throws it: friction and drag, dw/dt = -(MU + DRAG w), slow it, and below 120 deg/s the spring eases it onto the next
+// wedge ahead. The name follows the wedge under the pointer as it turns, and is kept when the wheel comes to rest. Frames run
+// only while it moves.
+const STEP = 45, K = 55, C = 13, MU = 140, DRAG = .55, THROW = 1000;
+let th = -22.5, om = 0, goal = th, mode = 'rest', lastTap = 0, t0 = 0, names = [], before = '';  // th: degrees clockwise
+const under = () => ((Math.floor(-th / STEP) % 8) + 8) % 8;  // the wedge under the pointer
+function turned() {
+  app.querySelector('.wheel .spin').style.rotate = th + 'deg';
+  const n = names[under()];
+  if (n && n !== S.name) { S.name = input.value = n; showName(); }
+}
+function landed() {
+  if (S.name === before) return;
+  linkAt = Date.now() + 4000;
+  setTimeout(placeLink, 4000);  // one-shot: the link's entrance, 4 s after the name
+  changed();
+}
+function roll() {
+  const now = performance.now(), dbl = now - lastTap < 350;
+  lastTap = dbl ? 0 : now;
+  if (mode === 'rest') { names = wheelNames(); before = S.name; }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {  // no motion: it jumps, one wedge or a throw's worth
+    th = goal = th + STEP * (dbl ? 3 + (Math.random() * 8 | 0) : 1);
+    turned();
+    return landed();
+  }
+  if (dbl) { mode = 'free'; om += THROW; }
+  else if (mode !== 'free') { goal = (mode === 'settle' ? goal : th) + STEP; mode = 'settle'; }
+  if (!t0) requestAnimationFrame(n => { t0 = n; requestAnimationFrame(frame); });
+}
+function frame(now) {
+  const dt = Math.min((now - t0) / 1000, .05);
+  t0 = now;
+  if (mode === 'free') {
+    om -= (MU + DRAG * om) * dt;
+    if (om < 120) { mode = 'settle'; goal = Math.ceil((th + 22.5) / STEP) * STEP - 22.5; }
+  }
+  if (mode === 'settle') {
+    om += (K * (goal - th) - C * om) * dt;
+    if (Math.abs(goal - th) < .05 && Math.abs(om) < 2) { th = goal; om = 0; mode = 'rest'; }
+  }
+  th += om * dt;
+  turned();
+  if (mode !== 'rest') return requestAnimationFrame(frame);
+  t0 = 0;
+  landed();
 }
 
 // Move one of my days a step round: tentative -> yes -> no -> tentative.
@@ -442,7 +491,7 @@ app.addEventListener('click', async e => {
   } else if (b.dataset.week) {
     setWeek(+b.dataset.week);
   } else if (b.matches('.roll')) {
-    roll(b);
+    roll();
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.link')) {
