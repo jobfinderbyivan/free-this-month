@@ -1,7 +1,26 @@
-import { segments, stops, clean, normalize, charColor, SUBS } from './icon.js';
+import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
 
 const app = document.getElementById('app');
+
+// Colours, new at every load: the page in one random hue, dark and dull; the days and the names bright, from across the wheel.
+const rnd = (a, b) => a + Math.random() * (b - a), H = rnd(0, 360), O = H + 180;
+const ok = (l, c, h) => '#' + hex([l, c, h * Math.PI / 180]);  // OKLCH, hue in degrees; out-of-range colours are clipped
+const THEME = {
+  bg: ok(rnd(.2, .26), rnd(.02, .045), H),    // the page
+  line: ok(rnd(.3, .34), rnd(.025, .05), H),  // tally tracks, the name line
+  dim: ok(rnd(.42, .48), rnd(.03, .06), H),   // tally fill, dots
+  mute: ok(rnd(.62, .68), rnd(.02, .05), H),  // weekday letters, quiet icons
+  ink: ok(rnd(.9, .95), rnd(.01, .03), H),    // dates, buttons, outlines
+  wk0: ok(rnd(.74, .8), rnd(.12, .15), O),    // a day not answered yet
+  yes: ok(rnd(.8, .86), rnd(.15, .19), O + 70),
+  no: ok(rnd(.66, .72), rnd(.17, .21), O - 70),
+  we: ok(.8, .16, O),                         // SA and SU
+};
+for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
+document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
+// Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
+const LETTER = {}, letterColour = c => LETTER[c.toUpperCase().normalize('NFKD')[0]] ??= ok(rnd(.72, .86), rnd(.12, .18), O + rnd(-100, 100));
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const ICON = {
@@ -21,7 +40,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, tapped = null, seq = 0;
+let cols = [], timer = null, tapped = null;
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -56,13 +75,12 @@ input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 // shortcut: the drawn caret always sits at the end, so the real one is pinned there too (no mid-name editing).
 for (const ev of ['keyup', 'pointerup', 'focus', 'select']) input.addEventListener(ev, () => input.setSelectionRange(1e3, 1e3));
 
-// A name is shown as its colours, one block per letter in order (spaces skipped), from the frozen tables in icon.js.
-const colours = async name => `<span class="nm">${(await segments(name)).flat().map(([, h]) => `<i style="background:#${h}"></i>`).join('')}</span>`;
+// A name is shown as its colours, one block per letter in order, spaces skipped.
+const colours = name => `<span class="nm">${[...normalize(name)].filter(c => c !== ' ').map(c => `<i style="background:${letterColour(c)}"></i>`).join('')}</span>`;
 
-async function showName() {
-  const caret = '<i class="caret"></i>', n = ++seq;
-  const html = S.name ? await colours(S.name) + caret : caret + `<span class="ph">${text('NAME')}</span>`;
-  if (n === seq) nameEl.querySelector('.shown').innerHTML = html;  // a later keystroke wins
+function showName() {
+  const caret = '<i class="caret"></i>';
+  nameEl.querySelector('.shown').innerHTML = S.name ? colours(S.name) + caret : caret + `<span class="ph">${text('NAME')}</span>`;
 }
 
 async function load() {
@@ -98,7 +116,7 @@ async function render() {
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
   let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
-  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
+  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
   app.innerHTML = `<button class="roll" aria-label="Random name">${svg('dice')}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;

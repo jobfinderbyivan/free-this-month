@@ -62,7 +62,7 @@ function lch(hex) {
   const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
   return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, Math.hypot(A, B), Math.atan2(B, A)];
 }
-function hex([L, C, h]) {
+export function hex([L, C, h]) {
   const A = C * Math.cos(h), B = C * Math.sin(h);
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
   const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
