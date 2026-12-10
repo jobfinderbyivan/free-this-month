@@ -180,6 +180,7 @@ export function dust(cv, a, b, copy, still, gone) {
   };
   addEventListener('pointermove', near);
   rest();
+  armed = true;  // a mouse already on it when it appears (the share button takes the tick's place) sets it off with its first move
   return (cx, cy) => {  // a tap or click: from where it landed, or from the middle for a key press
     if (phase !== 'rest') return;
     const r = cv.getBoundingClientRect(), k = W / r.width;
