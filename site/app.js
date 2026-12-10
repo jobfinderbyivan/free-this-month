@@ -39,7 +39,7 @@ async function icon(name) {
   return `<span class="ic" style="background:conic-gradient(${g})">${d ? `<svg viewBox="-1 -1 2 2"><path d="${d}" stroke="#fff" stroke-width=".05"/></svg>` : ''}</span>`;
 }
 
-// The name field: a real input kept invisible, with the typed name drawn over it in the app's own letters.
+// The name field: a real input kept invisible, with the typed name shown over it as colours.
 // A name comes only from the dice; after that it can be edited, up to 20 characters.
 const nameEl = document.createElement('label');
 nameEl.className = 'name';
@@ -56,11 +56,13 @@ input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 // shortcut: the drawn caret always sits at the end, so the real one is pinned there too (no mid-name editing).
 for (const ev of ['keyup', 'pointerup', 'focus', 'select']) input.addEventListener(ev, () => input.setSelectionRange(1e3, 1e3));
 
+// A name is shown as its colours, one block per letter in order (spaces skipped), from the frozen tables in icon.js.
+const colours = async name => `<span class="nm">${(await segments(name)).flat().map(([, h]) => `<i style="background:#${h}"></i>`).join('')}</span>`;
+
 async function showName() {
-  const caret = '<i class="caret"></i>';
-  nameEl.querySelector('.shown').innerHTML = S.name ? text(S.name) + caret : caret + `<span class="ph">${text('NAME')}</span>`;
-  const n = ++seq, html = await icon(S.name), slot = app.querySelector('.me .ic');
-  if (n === seq && slot) slot.outerHTML = html;
+  const caret = '<i class="caret"></i>', n = ++seq;
+  const html = S.name ? await colours(S.name) + caret : caret + `<span class="ph">${text('NAME')}</span>`;
+  if (n === seq) nameEl.querySelector('.shown').innerHTML = html;  // a later keystroke wins
 }
 
 async function load() {
@@ -96,8 +98,8 @@ async function render() {
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
   let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
-  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
-  h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
+  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
+  h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
   app.innerHTML = `<button class="roll" aria-label="Random name">${svg('dice')}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
