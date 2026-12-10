@@ -33,8 +33,10 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .td .pin circle{fill:var(--bg)}
 .tb{display:grid;justify-items:center;color:var(--ink)}  /* under today's last square, the caret pointing up at it */
 .tb svg{display:block;width:8px;height:5px;fill:currentColor}
-/* The self-destruct candle, top right; it melts as its time runs out and its flame flickers now and then (app.js, candle()) */
-.fuse{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:5;width:40px;height:84px}
+/* The self-destruct candle, beside the wheel at the top right of the squares, its foot level with the wheel's; it melts as its
+   time runs out and its flame flickers now and then (app.js, candle()). Wide: the days are centred, 7 cells and 6 gaps. */
+.fuse{position:absolute;top:-20px;left:calc(50% + 3.5 * var(--cell) + 3 * var(--gap) - 40px);z-index:5;width:40px;height:84px}
+@media (max-width:819px){.fuse{left:calc(50% + min(100%, 400px) / 2 - 40px)}}
 .fuse svg{display:block;width:40px;height:84px;overflow:visible}
 .melt{animation:melt linear forwards}
 @keyframes melt{to{transform:translateY(var(--h))}}

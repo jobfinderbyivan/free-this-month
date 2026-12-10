@@ -1,6 +1,7 @@
 // The app's own lettering: round, fat and a little bouncy, drawn as SVG strokes. No font file is used anywhere.
 // Units: cap height 10, baseline y=10, stroke 2.3. Lowercase draws as small caps. Each glyph: [width, path].
-const SW = 2.3, GAP = 3.2, SMALL = 0.75;
+export const SW = 2.3;
+const GAP = 3.2, SMALL = 0.75;
 const O = 'M4 0A4 5 0 1 0 4 10A4 5 0 1 0 4 0Z', P = 'M0 10V0H3.2A2.9 2.9 0 0 1 3.2 5.8H0';
 export const GLYPHS = {
   A: [8, 'M0 10L3.2 1.2Q4 -0.6 4.8 1.2L8 10M1.4 6.4H6.6'],
@@ -65,20 +66,28 @@ export const MARKS = {
 };
 
 // Returns an inline SVG string; 1em = cap height. Only numbers and the paths above reach the markup.
-export function text(s) {
-  let x = 0, last = null, out = '';
-  let i = 0;  // every other letter tips and lifts a little: the bounce
-  const put = (tx, k, d, w) => out += `<path transform="translate(${+tx.toFixed(2)} ${+(10 - 10 * k + (i % 2 ? 0.35 : -0.35)).toFixed(2)}) rotate(${i % 2 ? 3 : -3} ${+(w / 2).toFixed(2)} 5)${k < 1 ? ` scale(${k})" stroke-width="${SW / k}` : ''}" d="${d}"/>`;
+// Where each letter goes: [x, y, turn in degrees about (width/2, 5), scale, path, width, character] in cap-height-10 units,
+// and the whole width. Every other letter tips and lifts a little: the bounce. Accents take their letter's place and turn.
+export function letters(s) {
+  let x = 0, last = null, i = 0;
+  const out = [], put = (tx, k, d, w, ch) => out.push([tx, 10 - 10 * k + (i % 2 ? 0.35 : -0.35), i % 2 ? 3 : -3, k, d, w, ch]);
   for (const ch of s.normalize('NFD')) {
-    if (/\p{M}/u.test(ch)) { if (MARKS[ch] && last) { i--; put(last.x + last.w / 2 * last.k, last.k, MARKS[ch], 0); i++; } continue; }
+    if (/\p{M}/u.test(ch)) { if (MARKS[ch] && last) { i--; put(last.x + last.w / 2 * last.k, last.k, MARKS[ch], 0, last.ch); i++; } continue; }
     const up = ch.toUpperCase(), k = ch !== up ? SMALL : 1;
     const [w, d] = GLYPHS[up] || UNKNOWN;
-    if (d) put(x, k, d, w);
-    last = { x, w, k };
+    if (d) put(x, k, d, w, ch);
+    last = { x, w, k, ch };
     i++;
     x += w * k + GAP;
   }
-  const w = Math.max(x - GAP, 0) + 2 * SW;
+  return [out, Math.max(x - GAP, 0) + 2 * SW];
+}
+
+// Text as one inline SVG; with colour(letter), each letter in its own colour (names).
+export function text(s, colour) {
+  const [items, w] = letters(s);
+  const out = items.map(([x, y, r, k, d, lw, ch]) => `<path transform="translate(${+x.toFixed(2)} ${+y.toFixed(2)}) rotate(${r} ${+(lw / 2).toFixed(2)} 5)`
+    + `${k < 1 ? ` scale(${k})" stroke-width="${SW / k}` : ''}"${colour ? ` style="stroke:${colour(ch)}"` : ''} d="${d}"/>`).join('');
   return `<svg class="t" aria-hidden="true" viewBox="${-SW} -4.5 ${+w.toFixed(2)} 17.5" width="${+(w / 10).toFixed(3)}em" height="1.75em" ` +
     `fill="none" stroke="currentColor" stroke-width="${SW}" stroke-linecap="round" stroke-linejoin="round">${out}</svg>`;
 }

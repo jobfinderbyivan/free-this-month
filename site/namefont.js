@@ -1,32 +1,10 @@
-// Names in bubble letters: the round skeletons of glyphs.js stroked fat in each letter's colour, then hollowed out.
+// Names and the link in the dates' own letters (glyphs.js): the same strokes and bounce, each letter in its own colour.
 // 1em = cap height. Lowercase draws as small caps, accents draw, and other characters draw as glyphs.js's diamond.
-import { GLYPHS, MARKS, UNKNOWN } from './glyphs.js';
+import { SW, letters, text } from './glyphs.js';
 import { hex } from './icon.js';
 
-const OUT = 4.8, IN = 1.8, GAP = 4.8, SMALL = 0.75, PAD = 3, n = v => +v.toFixed(2);
-
-// Where each stroke goes: [x, scale, path, colour] in cap-height-10 units, and the whole width.
-function layout(s, colour) {
-  let x = 0, last = null;
-  const out = [];
-  for (const ch of s.normalize('NFD')) {
-    if (/\p{M}/u.test(ch)) { if (MARKS[ch] && last) out.push([last.x + last.w / 2 * last.k, last.k, MARKS[ch], last.c]); continue; }
-    const up = ch.toUpperCase(), k = ch !== up ? SMALL : 1, [w, d] = GLYPHS[up] || UNKNOWN, c = colour(ch);
-    if (d) out.push([x, k, d, c]);
-    last = { x, w, k, c };
-    x += w * k + GAP;
-  }
-  return [out, Math.max(x - GAP, 0) + 2 * PAD];
-}
-
-// A name as one inline SVG, each letter in colour(letter); the hollow is the page colour. Only numbers, paths and colours reach the markup.
-export function nameText(s, colour = () => 'currentColor') {
-  const [items, w] = layout(s, colour);
-  const out = items.map(([x, k, d, c]) => `<g transform="translate(${n(x)} ${n(10 - 10 * k)}) scale(${k})">` +
-    `<path style="stroke:${c}" stroke-width="${n(OUT / k)}" d="${d}"/><path style="stroke:var(--bg)" stroke-width="${n(IN / k)}" d="${d}"/></g>`).join('');
-  return `<svg class="nt" aria-hidden="true" viewBox="${-PAD} -5 ${n(w)} 18" width="${n(w / 10)}em" height="1.8em" ` +
-    `fill="none" stroke-linecap="round" stroke-linejoin="round">${out}</svg>`;
-}
+// A name as one inline SVG, each letter in colour(letter). Only numbers, paths and colours reach the markup.
+export const nameText = (s, colour = () => 'currentColor') => text(s, colour).replace('class="t"', 'class="nt"');
 
 // [r, g, b, 0] of an OKLCH colour, hue in degrees.
 const rgb = (l, c, h) => { const v = parseInt(hex([l, c, h * Math.PI / 180]), 16); return [v >> 16, v >> 8 & 255, v & 255, 0]; };
@@ -34,19 +12,21 @@ const rgb = (l, c, h) => { const v = parseInt(hex([l, c, h * Math.PI / 180]), 16
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (6 * t - 15) + 10);
 
 // Something dust() can be made of: [width, height in CSS px, paint(g) drawing it from 0,0 in CSS px, keep its own colours?].
-// Words in the bubble letters, at cap height `cap` px, shrunk to fit maxW:
+// Words in the dates' letters, at cap height `cap` px, shrunk to fit maxW (text()'s box: -SW to the width, -4.5 to 13):
 export function wordsArt(s, cap, maxW) {
-  const [items, w] = layout(s, () => '#fff'), u = Math.min(cap, maxW * 10 / w) / 10;
-  return [w * u, 18 * u, g => {
-    for (const [x, k, d, c] of items) {
+  const [items, w] = letters(s), u = Math.min(cap, maxW * 10 / w) / 10;
+  return [w * u, 17.5 * u, g => {
+    g.strokeStyle = '#fff';
+    g.lineCap = g.lineJoin = 'round';
+    for (const [x, y, r, k, d, lw] of items) {
       g.save();
-      g.translate((PAD + x) * u, (5 + 10 - 10 * k) * u);
-      g.scale(u * k, u * k);
-      const p = new Path2D(d);
-      g.globalCompositeOperation = 'source-over';
-      g.lineWidth = OUT / k; g.strokeStyle = c; g.stroke(p);
-      g.globalCompositeOperation = 'destination-out';  // the hollow is see-through, so flying bits never show a page-coloured hole
-      g.lineWidth = IN / k; g.stroke(p);
+      g.scale(u, u);
+      g.translate(SW + x + lw / 2, 4.5 + y + 5);
+      g.rotate(r * Math.PI / 180);
+      g.translate(-lw / 2, -5);
+      g.scale(k, k);
+      g.lineWidth = SW / k;
+      g.stroke(new Path2D(d));
       g.restore();
     }
   }, false];

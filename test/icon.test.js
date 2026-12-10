@@ -40,7 +40,7 @@ assert.equal([...clean('a'.repeat(30))].length, MAX);
 for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SUBS) assert.ok(GLYPHS[c], 'glyph ' + c);
 for (const m of ['́', '̀', '̂', '̈', '̃', '̊', '̧', '̌', '̄']) assert.ok(MARKS[m]);
 assert.match(text('José Д ß'), /^<svg/);
-// Names draw the same glyphs as bubble letters, each letter in its colour, never with a NaN in a path.
+// Names draw the dates' own letters, each letter in its colour, never with a NaN in a path.
 const drawn = nameText('José Max_99 Д ß', () => '#123456');
 assert.match(drawn, /^<svg class="nt"/);
 assert.ok(!/NaN|undefined/.test(drawn));
