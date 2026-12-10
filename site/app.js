@@ -206,7 +206,9 @@ function placeLink() {
 
 // The link in the names' bubble letters, or the share button, made of particles: a mouse touching it, a tap or a click blows it up,
 // twirling, into Copied to Clipboard and copies the link (site/namefont.js).
-const copyLink = () => navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
+// In the app (app/), the clipboard is native: no click or focus needed, so any touch can copy. In a browser, the browser's rules.
+const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
+const copyLink = () => clip ? clip.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
 const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
   g.fillStyle = THEME.ink;
@@ -452,8 +454,18 @@ app.addEventListener('click', async e => {
     load();
   }
 });
-// Others' rows refresh when you come back to the page: an event, never a timer.
-document.addEventListener('visibilitychange', () => !document.hidden && S.slug && !timer && load());
+// Coming back to the page (or the app, which shows this live site) is an event, never a timer: if a new version has gone
+// live since it loaded, it reloads, unless something of yours is unsaved; otherwise others' rows refresh.
+let commit = null;
+const live = () => fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
+live().then(c => commit = c);
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  const c = await live();
+  if (c && commit && c !== commit && !timer && !making && (S.mine || !(S.mask || S.no))) return location.reload();
+  commit ||= c;
+  if (S.slug && !timer) load();
+});
 
 async function palette() {
   const sw = async c => `<div class="sw" style="background:#${await charColor(c)}">${text(c)}</div>`;

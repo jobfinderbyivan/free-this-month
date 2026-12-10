@@ -12,6 +12,7 @@
 !/server/
 !/site/
 !/test/
+!/app/
 __pycache__/
 *.pyc
 free.db*

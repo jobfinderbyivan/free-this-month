@@ -1,0 +1,3 @@
+# Rust builds for four Android ABIs run to gigabytes: keep them on H:, off the nearly full C:
+[build]
+target-dir = "H:/dev/cargo-build/whenrufree"

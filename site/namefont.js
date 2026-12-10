@@ -59,7 +59,7 @@ export function wordsArt(s, cap, maxW) {
 //   a line, so the left of one becomes the left of the other.
 // - Colour: words as the link are a pastel rainbow left to right with a ripple; the words it becomes a shifted rainbow on a
 //   slant; every dot jittered. A form that keeps its own colours (the button) starts as drawn.
-// The first time a mouse touches it, or a tap or click lands on it (through the blow(x, y) this returns), it explodes and copy()
+// The first time a mouse (in the app, a finger too) touches it, or a tap or click lands on it (through the blow(x, y) this returns), it explodes and copy()
 // runs. Each particle's flight is its natural one, the burst slowed by drag (after n frames it has gone v(1-d^n)/(1-d)) and
 // twirled about the blast's centre, plus a correction C*ease(t) that starts at nothing, grows smoothly and is sized so the particle lands on its own pixel of the words
 // at the last frame and stops there. Its colour switches fast, mid-flight, on the same curve. If the copy was refused, the
@@ -171,15 +171,17 @@ export function dust(cv, a, b, copy, still, gone) {
     done();
   };
   cv.addEventListener('transitionend', () => cv.classList.contains('gone') && gone());
+  const app = !!window.__TAURI__;  // in the app a finger counts too: pressing it or sliding onto it, since the app can always copy
   const near = e => {
-    if (!cv.isConnected) return removeEventListener('pointermove', near);
-    if (e.pointerType !== 'mouse' || still) return;
+    if (!cv.isConnected) return removeEventListener('pointermove', near), removeEventListener('pointerdown', near);
+    if (e.pointerType !== 'mouse' && !app || still) return;
     const r = cv.getBoundingClientRect(), k = W / r.width, pad = 6 * dpr;
     mx = (e.clientX - r.left) * k; my = (e.clientY - r.top) * k;
     if (mx < Ax - pad || mx > Ax + Aw + pad || my < Ay - pad || my > Ay + Ah + pad) armed = true;
     else if (armed && phase === 'rest') boom();
   };
   addEventListener('pointermove', near);
+  if (app) addEventListener('pointerdown', near);
   rest();
   armed = true;  // a mouse already on it when it appears (the share button takes the tick's place) sets it off with its first move
   return (cx, cy) => {  // a tap or click: from where it landed, or from the middle for a key press

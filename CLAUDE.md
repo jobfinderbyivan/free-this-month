@@ -8,7 +8,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 - No words on screen except weekday names, day numbers, the NAME placeholder, TENTATIVE (flashes only when a day goes back to tentative), the schedule's link and Copied to Clipboard (when the link or share button is copied). Controls are icons; hidden `aria-label`s stay.
 - Every visible letter is drawn in code from the shapes in `site/glyphs.js`; `site/namefont.js` draws names from those same shapes as bubble letters. No font file anywhere (`font-src 'none'`). A new character needs a glyph there.
 - `site/icon.js` tables are frozen: one changed entry changes everyone's icon. `node test/icon.test.js` holds the spec vectors.
-- Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies.
+- Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies. The app shell in `app/` is Tauri 2 (Rust) and is the one exception.
 - Nothing polls: other people's rows reload on `visibilitychange`.
 
 ## Decisions
@@ -24,7 +24,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-05 | The browser picks the 10-character slug | The share sheet must open inside the tap, before any network wait | agent |
 | 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com` | Follows the new name | agent; owner to confirm |
 | 2026-12-05 | Private repo `jobfinderbyivan/when-r-u-free`, pushed | | owner, in chat ("Yes") |
-| 2026-12-05 | Apps: Tauri 2 recommended, not started | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
+| 2026-12-05 | Apps: Tauri 2 recommended, not started (superseded 2026-12-10, below: started, Android first) | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
 | 2026-12-06 | Days cycle tentative (default, blank) -> yes (tick, mild green) -> no (X, mild red); TENTATIVE flashes on the way back to blank | | owner, in chat |
 | 2026-12-06 | No-days are a second bitmask (`no` in the API, `nomask` in SQLite) beside `mask`; old rows read as no no-days | Smallest change; old clients and rows keep working | agent |
 | 2026-12-06 | The best-day outline goes to the most-yes days with the fewest no | A day someone said no to shouldn't look best | agent |
@@ -59,6 +59,8 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-09 | The page sits a fixed way down (top padding max(28px, 50svh - 200px)) instead of centred, so the tick, the share button and the link coming and going below the grid never move it; svh, so a phone's address bar sliding away doesn't either | Centred, the grid jumped by half of whatever came or went | owner, in chat ("make the center of the app not move. It moves up and down and is not solid") |
 | 2026-12-09 | The share button has no entrance: it is simply there once your row is in. Only the link on a schedule made on this page flashes and floats in | It blinked three times on every start-up | owner, in chat ("the share symbol flashes multiple times on startup") |
 | 2026-12-09 | The twirl waits for the burst: it turns by spin * (1 - d^n)^3 instead of spin * (1 - d^n), so for the first frames the dots fly straight out (a dot 150px out moves 0.1px by twirl on frame 1, was 13.7px) and the swirl sets in once they have scattered. Landing still exact. Link and share button alike | The whole link swung round before it burst | owner, in chat ("don't make the particle wave start before the explosion") |
+| 2026-12-10 | The app is Tauri 2 (`app/src-tauri`, identifier `com.windthorndevelopment.whenrufree`), Android first. It opens the live site (for now the test address `whenrufree-production.up.railway.app`) instead of carrying a copy, and gives that site alone the native clipboard (`clipboard-manager:allow-write-text`). In the app any touch counts: pressing the link or share button, sliding onto it or tapping it blows it up and copies; browsers are unchanged. Its build tools live on H: (`C:\Users\Admin\Documents\Obsidian\owner-workflows.md`, Tooling) | Links stay the real address, and every site change reaches the app as it deploys | owner, in chat ("make the rust app for both devices copy on tap or swipe or any distrubance", "Yes, install them"; H:, the C++ build tools anyway, licences accepted) |
+| 2026-12-10 | Coming back to the page or the app checks the commit `/health` reports; if a new version has gone live, the page reloads, unless something is unsaved (a save waiting, a create in flight, or marks not yet in a row) | Updates land straight in the app, with no app release | owner, in chat ("set up updates to the app whenever you edit any code. Straight update to the app") |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.
