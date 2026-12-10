@@ -6,7 +6,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 ## Rules
 
 - No words on screen except weekday names, day numbers, the NAME placeholder, TENTATIVE (flashes only when a day goes back to tentative), the schedule's link and COPIED TO CLIPBOARD (when the link is tapped). Controls are icons; hidden `aria-label`s stay.
-- Every visible letter is drawn in code: names by `site/namefont.js`, everything else by `site/glyphs.js`. No font file anywhere (`font-src 'none'`). A new character needs a glyph in both.
+- Every visible letter is drawn in code from the shapes in `site/glyphs.js`; `site/namefont.js` draws names from those same shapes as bubble letters. No font file anywhere (`font-src 'none'`). A new character needs a glyph there.
 - `site/icon.js` tables are frozen: one changed entry changes everyone's icon. `node test/icon.test.js` holds the spec vectors.
 - Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies.
 - Nothing polls: other people's rows reload on `visibilitychange`.
@@ -47,6 +47,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-09 | `site/glyphs.js` redrawn round and friendly: true ovals for O, C, G, Q, D, 0, 8 and the bowls, smooth curved S and numbers, stroke 2.3 (was 1.5), and every other letter tips 3 degrees and lifts a little, a bounce. Weekday letters stroke 2.6, SA/SU 3.3. Names keep their own face | Less like screen type | owner, in chat ("Make the text less modern screen type. Make it more bubbly and happy and friendly... or rounded") |
 | 2026-12-09 | The share button is gone: once you're in a schedule, the moving link (now 11px, shrinking to fit) is the only way to share, by copying. The round button stays only for joining (tick) and for retrying a failed create. No share sheet anywhere now | | owner, in chat ("Make the share button be replaced by the moving url") |
 | 2026-12-09 | `/fonts` shows five name looks to pick from (`site/namelooks.js`, numbered, no words): 1 bubble, 2 marquee dots, 3 neon tube, 4 slanted pop with a shadow, 5 broad pen; each at 12, 16, 24 and 40 px. All draw the round `glyphs.js` skeletons. Temporary: once the owner picks, that look replaces `namefont.js` and the page goes | | owner, in chat ("Make 5 different font alternatives that I can pick from for the usernames. And show their different sizes") |
+| 2026-12-09 | Names are bubble letters (look 1): the round `glyphs.js` shapes stroked 4.8 wide in each letter's colour and hollowed 1.8 wide in the page colour, no bounce. The slab-and-hairline face, the other four looks and `/fonts` are gone | | owner, in chat ("Use 1, bubble") |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.

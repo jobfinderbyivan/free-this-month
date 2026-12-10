@@ -96,8 +96,3 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 .sw{display:grid;place-items:center;width:56px;height:56px;border-radius:14px;font-size:15px}
 .smp{display:grid;justify-items:center;gap:8px;width:104px;font-size:10px}
 .smp .ic{width:60px;height:60px}
-.fl{display:grid;gap:34px;padding:24px 0}  /* /fonts */
-.fo{display:grid;grid-template-columns:auto 1fr;gap:12px 20px;align-items:end}
-.fo .no{grid-row:span 2;align-self:center;font-size:15px;color:var(--mute)}
-.fo .sz{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px}
-.fl svg.nt{font-size:inherit}

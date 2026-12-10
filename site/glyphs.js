@@ -54,7 +54,7 @@ export const GLYPHS = {
   '#': [7, 'M2.5 0.5L1.5 9.5M5.5 0.5L4.5 9.5M0.5 3.5H7M0 6.5H6.5'],
 };
 // shortcut: any other character (Cyrillic, kana, ß ...) draws as this diamond; add glyphs if people ask.
-const UNKNOWN = [4, 'M0 5L2 3L4 5L2 7Z'];
+export const UNKNOWN = [4, 'M0 5L2 3L4 5L2 7Z'];
 // Combining accents, drawn around the base glyph's centre. Marks not listed here are dropped.
 export const MARKS = {
   '́': 'M-0.7 -2.1L1 -4.1', '̀': 'M0.7 -2.1L-1 -4.1',

@@ -1,7 +1,6 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
 import { nameText } from './namefont.js';
-import { LOOKS, looked } from './namelooks.js';
 
 const app = document.getElementById('app');
 
@@ -85,7 +84,7 @@ input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 // shortcut: the drawn caret always sits at the end, so the real one is pinned there too (no mid-name editing).
 for (const ev of ['keyup', 'pointerup', 'focus', 'select']) input.addEventListener(ev, () => input.setSelectionRange(1e3, 1e3));
 
-// A name is shown as its colours, one block per letter in order, spaces skipped.
+// A name is drawn in bubble letters, each letter in its colour.
 const colours = name => nameText(normalize(name), letterColour);
 
 function showName() {
@@ -455,16 +454,7 @@ async function palette() {
   app.innerHTML = `<div class="pal">${h}</div>`;
 }
 
-// /fonts: the five name looks to pick from, numbered, each at 12, 16 (the rows' size), 24 and 40 px, then names at row size.
-function fonts() {
-  const at = (s, i, px) => `<span style="font-size:${px}px">${looked(s, i, letterColour)}</span>`;
-  app.innerHTML = '<div class="fl">' + LOOKS.map((_, i) => `<div class="fo"><span class="no">${text(String(i + 1))}</span>` +
-    `<div class="sz">${[12, 16, 24, 40].map(px => at('Max', i, px)).join('')}</div>` +
-    `<div class="sz">${['Zoe', 'Kit', 'Jay', 'Ava', 'Bea', 'José'].map(s => at(s, i, 16)).join('')}</div></div>`).join('') + '</div>';
-}
-
 const path = location.pathname;
 if (path === '/palette') palette();
-else if (path === '/fonts') fonts();
 else if (path.startsWith('/s/')) { S.slug = path.slice(3); load(); }
 else render();

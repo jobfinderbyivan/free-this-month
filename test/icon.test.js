@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 globalThis.crypto ??= webcrypto;
 const { segments, charColor, mix, stops, clean, SLOTS, SUBS, MAX } = await import('../site/icon.js');
 const { GLYPHS, MARKS, text } = await import('../site/glyphs.js');
-const { NAME_GLYPHS, NAME_MARKS, nameText } = await import('../site/namefont.js');
+const { nameText } = await import('../site/namefont.js');
 
 const show = segs => segs.map(s => s.map(([c, h]) => c + '#' + h).join(' ')).join(' | ');
 const vectors = {
@@ -40,13 +40,9 @@ assert.equal([...clean('a'.repeat(30))].length, MAX);
 for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SUBS) assert.ok(GLYPHS[c], 'glyph ' + c);
 for (const m of ['́', '̀', '̂', '̈', '̃', '̊', '̧', '̌', '̄']) assert.ok(MARKS[m]);
 assert.match(text('José Д ß'), /^<svg/);
-// The same for the names' own lettering, which also colours each letter and never puts a NaN in a path.
-for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SUBS) assert.ok(NAME_GLYPHS[c], 'name glyph ' + c);
-for (const m of Object.keys(MARKS)) assert.ok(NAME_MARKS[m], 'name mark ' + m.codePointAt(0).toString(16));
+// Names draw the same glyphs as bubble letters, each letter in its colour, never with a NaN in a path.
 const drawn = nameText('José Max_99 Д ß', () => '#123456');
 assert.match(drawn, /^<svg class="nt"/);
 assert.ok(!/NaN|undefined/.test(drawn));
-assert.ok(drawn.includes('stroke="#123456"'));
-const { LOOKS, looked } = await import('../site/namelooks.js');
-for (const i of LOOKS.keys()) assert.ok(!/NaN|undefined/.test(looked('José Max_99 Д ß', i, () => '#123456')), 'look ' + (i + 1));
+assert.ok(drawn.includes('stroke:#123456'));
 console.log('icon + glyph tests passed');
