@@ -50,10 +50,10 @@ const ICON = {
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-// Today's column: a calendar page over a caret pointing down at its date, and a caret pointing up from under it, like a picker.
+// Today's column: a calendar page over a caret pointing down at its date, and a caret pointing up from under its last square, like a picker.
 const TODAY = '<span class="td top" aria-hidden="true"><svg viewBox="0 0 12 12"><rect x="1.5" y="2.5" width="9" height="8" rx="1.8"/>'
-  + '<path d="M1.5 5.4h9M4.2 1.3v2.4M7.8 1.3v2.4"/><circle cx="6" cy="8" r="1.2"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>'
-  + '<span class="td bot" aria-hidden="true"><svg viewBox="0 0 8 5"><path d="M0 5h8L4 0z"/></svg></span>';
+  + '<path d="M1.5 5.4h9M4.2 1.3v2.4M7.8 1.3v2.4"/><circle cx="6" cy="8" r="1.2"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>';
+const UP = '<svg viewBox="0 0 8 5" aria-hidden="true"><path d="M0 5h8L4 0z"/></svg>';
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 // A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
 const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
@@ -143,6 +143,7 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
+  if (cols.some(c => c.today)) h += '<div class="who hd" style="min-height:0"></div>' + cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
