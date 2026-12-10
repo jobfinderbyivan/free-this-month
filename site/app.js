@@ -6,7 +6,15 @@ const app = document.getElementById('app');
 
 // Colours, new at every load: the page in one random hue, dark and dull; the days and the names bright, from across the wheel.
 // Baked in: yes is always green and no always red, so open days take a hue well clear of both.
-const rnd = (a, b) => a + Math.random() * (b - a), apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+// The colours come from the schedule's address, so everyone who opens a link sees what its maker saw: the page, the wheel and
+// the names' letters. A new schedule's page picks its address as it loads (create() uses it), and with it its colours.
+let SEED = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : slug();
+const hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };  // FNV-1a
+const prng = s => {  // mulberry32: the same numbers from the same seed, in every browser
+  let a = hash(s);
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+};
+const R = prng(SEED), rnd = (a, b) => a + R() * (b - a), apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
 const GREEN = 145, RED = 27;
 let O;
 do O = rnd(0, 360); while (apart(O, GREEN) < 50 || apart(O, RED) < 50);
@@ -26,7 +34,8 @@ const THEME = {
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
 // Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
-const LETTER = {}, letterLch = c => LETTER[c.toUpperCase().normalize('NFKD')[0]] ??= [rnd(.72, .86), rnd(.12, .18), O + rnd(-100, 100)];
+// Each letter has its own generator, so its colour doesn't depend on which names happened to be drawn first.
+const LETTER = {}, letterLch = c => (k => LETTER[k] ??= (r => [.72 + .14 * r(), .12 + .06 * r(), O - 100 + 200 * r()])(prng(SEED + k)))(c.toUpperCase().normalize('NFKD')[0]);
 const letterColour = c => ok(...letterLch(c));
 // The name wheel: eight bright wedges across the same side of the colour wheel, a hub, and a pointer that stays put.
 const WEDGE = Array.from({ length: 8 }, (_, i) => [rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30]);  // OKLCH
@@ -41,6 +50,10 @@ const ICON = {
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+// Today's column: a calendar page over a caret pointing down at its date, and a caret pointing up from under it, like a picker.
+const TODAY = '<span class="td top" aria-hidden="true"><svg viewBox="0 0 12 12"><rect x="1.5" y="2.5" width="9" height="8" rx="1.8"/>'
+  + '<path d="M1.5 5.4h9M4.2 1.3v2.4M7.8 1.3v2.4"/><circle cx="6" cy="8" r="1.2"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>'
+  + '<span class="td bot" aria-hidden="true"><svg viewBox="0 0 8 5"><path d="M0 5h8L4 0z"/></svg></span>';
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 // A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
 const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
@@ -117,7 +130,7 @@ async function render() {
   const n = S.days;
   cols = Array.from({ length: n }, (_, i) => {
     const [y, m, dd] = S.start.split('-').map(Number), d = new Date(y, m - 1, dd + i);
-    return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d) };
+    return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d), today: iso(d) === iso(new Date()) };
   });
   const cells = (mask, no, ed) => cols.map(c => {
     const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`;
@@ -125,7 +138,7 @@ async function render() {
       : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${c.label}">${MK}</div>`;
   }).join('');
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
-  let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
+  let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${c.today ? TODAY : ''}${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
@@ -237,7 +250,7 @@ function slug() {
 // A new schedule gets its link the moment it has a name and a marked day, with no tap.
 async function create() {
   making = true;
-  const s = slug(), sent = [S.name, S.mask, S.no];
+  const s = SEED, sent = [S.name, S.mask, S.no];
   try {
     const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
     S.slug = s;
@@ -247,7 +260,8 @@ async function create() {
     history.replaceState(null, '', '/s/' + s);
     render();
     if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) changed();  // marked while it was on its way: save that too
-  } catch {
+  } catch (e) {
+    if (e === 409) SEED = slug();  // that address was taken (all but impossible): the retry takes another, and other colours
     oops();
   }
   making = false;

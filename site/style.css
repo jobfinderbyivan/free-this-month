@@ -17,17 +17,23 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .grid{display:grid;grid-template-columns:0 repeat(7,var(--cell));gap:var(--gap);align-items:center;margin-left:calc(-1 * var(--gap))}
 .p0 [data-w]:not([data-w="0"]),.p1 [data-w]:not([data-w="1"]),.p2 [data-w]:not([data-w="2"]),.p3 [data-w]:not([data-w="3"]){display:none}
 /* Only what differs between weeks moves: the dates, the days and the tallies follow the finger. Weekday letters stay. */
-.grid :is(.c,.s),.grid .h svg:last-child{transform:translateX(var(--dx,0px));transition:transform .22s ease-out,background .15s}
-.drag :is(.c,.s),.drag .h svg:last-child{transition:background .15s}
+.grid :is(.c,.s),.grid .h>svg:last-of-type,.grid .td{transform:translateX(var(--dx,0px));transition:transform .22s ease-out,background .15s}
+.drag :is(.c,.s),.drag .h>svg:last-of-type,.drag .td{transition:background .15s}
 .ghost{position:absolute;pointer-events:none;margin:0}  /* placed by app.js at the grid's own box */
-.ghost .who,.ghost .h svg:first-child{visibility:hidden}  /* the copy brings only what moves */
-@media (prefers-reduced-motion:reduce){.grid :is(.c,.s),.grid .h svg:last-child{transition:background .15s}}
+.ghost .who,.ghost .h>svg:first-of-type{visibility:hidden}  /* the copy brings only what moves */
+@media (prefers-reduced-motion:reduce){.grid :is(.c,.s),.grid .h>svg:last-of-type,.grid .td{transition:background .15s}}
 .who{position:relative;z-index:1;background:var(--bg);display:flex;align-items:center;gap:10px;justify-self:end;width:max-content;min-width:96px;min-height:var(--cell);font-size:13px;overflow:hidden}
 .ic{position:relative;width:30px;height:30px;border-radius:50%;flex:none;background:var(--line)}
 .ic svg{position:absolute;inset:0;width:100%;height:100%}
-.h{display:grid;justify-items:center;gap:6px;padding-bottom:4px;font-size:13px}
-.h svg:first-child{font-size:9px;color:var(--mute);stroke-width:2.6}
-.h.we svg:first-child{color:var(--we);stroke-width:3.3}  /* SA and SU: bold and coloured; their days look like any other */
+.h{position:relative;display:grid;justify-items:center;gap:6px;padding:28px 0 13px;font-size:13px}  /* every header keeps room for today's marks, so all stay level */
+.td{position:absolute;left:50%;translate:-50% 0;display:grid;justify-items:center;gap:3px;color:var(--ink)}  /* today's marks, sliding with the dates */
+.td svg{display:block;width:8px;height:5px;fill:currentColor}
+.td.top{top:0}
+.td.top svg:first-child{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round}
+.td.top circle{fill:currentColor;stroke:none}
+.td.bot{bottom:3px}
+.h>svg:first-of-type{font-size:9px;color:var(--mute);stroke-width:2.6}
+.h.we>svg:first-of-type{color:var(--we);stroke-width:3.3}  /* SA and SU: bold and coloured; their days look like any other */
 .c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
 .c.yes{background:var(--yes)}
 .c.no{background:var(--no)}
