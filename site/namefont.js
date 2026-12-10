@@ -113,9 +113,10 @@ export function dust(cv, a, b, copy, still, gone) {
   const lImg = picture(ax, ay, 0), sImg = picture(bx, by, 1), frame = new ImageData(W, H), fp = new Uint32Array(frame.data.buffer);
 
   const T = 70, D = 0.9, reach = n => (1 - D ** n) / (1 - D);  // flight in frames of 1/60 s; reach: how far drag lets a unit burst go
+  const twist = n => (1 - D ** n) ** 3;  // how far the twirl has turned: next to nothing while it bursts, then it swirls and winds down
   const vx = new Float32Array(P), vy = new Float32Array(P), Cx = new Float32Array(P), Cy = new Float32Array(P), spin = new Float32Array(P);
   let phase = 'rest', t0 = 0, n0 = 0, T1 = T, words = null, copied = null, armed = false, mx = 0, my = 0, ox = 0, oy = 0;
-  // The twirl: the natural flight turns about the blast's centre (ox, oy) by spin[p] * (1 - d^n), winding down with the drag.
+  // The twirl: the natural flight turns about the blast's centre (ox, oy) by spin[p] * twist(n), so it bursts first and swirls after.
   // Where particle p would be by its natural flight alone at frame n, and the correction's share s:
   const at = (p, G, turn, s) => {
     const rx = ax[p] + vx[p] * G - ox, ry = ay[p] + vy[p] * G - oy, c = Math.cos(spin[p] * turn), sn = Math.sin(spin[p] * turn);
@@ -151,14 +152,14 @@ export function dust(cv, a, b, copy, still, gone) {
   };
   const aim = n => {  // the copy answered at frame n: size each correction so the flight ends on its pixel at frame T1
     words = copied; n0 = n; T1 = Math.max(T, n + 40);
-    const [tx, ty] = words ? [bx, by] : [ax, ay], G = reach(T1), turn = 1 - D ** T1;
+    const [tx, ty] = words ? [bx, by] : [ax, ay], G = reach(T1), turn = twist(T1);
     for (let p = 0; p < P; p++) { Cx[p] = Cy[p] = 0; const [X, Y] = at(p, G, turn, 0); Cx[p] = tx[p] - X; Cy[p] = ty[p] - Y; }
   };
   const tick = now => {
     let n = (now - t0) / (1000 / 60);  // by the clock, so a slow frame never slows the flight
     if (words === null && copied !== null) aim(n);
     if (words !== null) n = Math.min(n, T1);
-    const t = words === null ? 0 : (n - n0) / (T1 - n0), G = reach(n), turn = 1 - D ** n, s = ease(t), q = words ? ease((t - 0.25) / 0.35) : 0;
+    const t = words === null ? 0 : (n - n0) / (T1 - n0), G = reach(n), turn = twist(n), s = ease(t), q = words ? ease((t - 0.25) / 0.35) : 0;
     fp.fill(0);
     for (let p = 0; p < P; p++) {
       const [x, y] = at(p, G, turn, s), X = Math.round(x), Y = Math.round(y);
