@@ -203,12 +203,19 @@ async function act(go) {
   }
 }
 
-// The dice: a random name for my row, three digits, never the one I have or anyone else's here; the die turns a quarter each roll.
+// The dice: a random three-letter name for my row, never the one I have or anyone else's here; the die turns a quarter each roll.
+const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'Amy', 'Ivy', 'Ana', 'Eli', 'Ian',
+  'Kai', 'Jay', 'Ray', 'Roy', 'Guy', 'Dan', 'Tim', 'Jim', 'Bob', 'Rob', 'Ted', 'Ned', 'Joe', 'Liz', 'Kim', 'Pam',
+  'Meg', 'Sue', 'Ann', 'Abe', 'Gus', 'Hal', 'Sid', 'Rex', 'Rae', 'Lou', 'Lyn', 'Fay', 'May', 'Joy', 'Kit', 'Ada',
+  'Ida', 'Uma', 'Ali', 'Gia', 'Lia', 'Nia', 'Tia', 'Bea', 'Dee', 'Jen', 'Ken', 'Len', 'Don', 'Ron', 'Jon', 'Lee',
+  'Ari', 'Ash', 'Cal', 'Dax', 'Jax', 'Kay', 'Lex', 'Liv', 'Mae', 'Nat', 'Noa', 'Pat', 'Pia', 'Rio', 'Rod', 'Sal',
+  'Sky', 'Tad', 'Val', 'Viv', 'Wes', 'Zac', 'Zed', 'Ace', 'Ira', 'Isa', 'Jed', 'Lev', 'Mel', 'Neo', 'Ren', 'Rue',
+  'Sol', 'Tai', 'Vic', 'Abi', 'Ama', 'Aya', 'Bev', 'Cam', 'Deb', 'Dot', 'Eva', 'Flo', 'Gil', 'Ike', 'Jan', 'Kat',
+  'Nan', 'Reg', 'Sia', 'Tam', 'Una', 'Zia', 'Ola', 'Oli', 'Teo', 'Ugo', 'Ivo'];
 let rolls = 0;
 function roll(b) {
-  let n;
-  do n = String(Math.random() * 1000 | 0).padStart(3, '0'); while (n === S.name || S.rows.some(r => r.name === n));  // at most 100 rows of 1000
-  S.name = input.value = n;
+  const free = NAMES.filter(n => n !== S.name && !S.rows.some(r => r.name === n)), pool = free.length ? free : NAMES;
+  S.name = input.value = pool[Math.random() * pool.length | 0];
   b.style.rotate = ++rolls * 90 + 'deg';
   showName();
   changed();
