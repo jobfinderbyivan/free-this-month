@@ -195,11 +195,11 @@ function oops() {
 }
 
 // Under the schedule, a way to copy its link. On a schedule made on this page: the link itself, 4 s after the wheel gives you a
-// name. On one you opened: the share button, once your row is in. The first time it shows on a page it floats in; it stays
+// name, flashing and floating in. On one you opened: the share button, once your row is in, simply there. It stays
 // until it is copied, and once copied it is gone for the rest of the visit.
 function placeLink() {
   if (linkGone || app.querySelector('.link') || !S.slug || !normalize(S.name) || (made ? !linked && Date.now() < linkAt : !S.mine)) return;
-  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${made ? '' : ' btn'}${linked ? '' : ' new'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
+  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${made ? (linked ? '' : ' new') : ' btn'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
   linked = true;
   drawLink(app.querySelector('.link'));
 }
