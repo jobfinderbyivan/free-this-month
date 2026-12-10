@@ -8,6 +8,7 @@ const ICON = {
   share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="4"/><g fill="currentColor" stroke="none"><circle cx="9" cy="9" r="1.4"/><circle cx="15" cy="9" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="9" cy="15" r="1.4"/><circle cx="15" cy="15" r="1.4"/></g>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
@@ -97,7 +98,7 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  app.innerHTML = `<div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
+  app.innerHTML = `<button class="roll" aria-label="Random name">${svg('dice')}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   showName();
   sync();
@@ -198,6 +199,22 @@ async function act(go) {
     go.disabled = false;
     oops();
   }
+}
+
+// The dice: a random name for my row, an adjective and an animal; the die turns a quarter each roll.
+const ADJ = ['Brave', 'Calm', 'Clever', 'Cosy', 'Curious', 'Daring', 'Eager', 'Fuzzy', 'Gentle', 'Happy', 'Jolly', 'Lucky',
+  'Merry', 'Mellow', 'Nimble', 'Plucky', 'Quiet', 'Rosy', 'Sleepy', 'Snappy', 'Sunny', 'Swift', 'Witty', 'Zesty'];
+const ANIMAL = ['Badger', 'Bear', 'Beaver', 'Bison', 'Crane', 'Dolphin', 'Falcon', 'Ferret', 'Fox', 'Gecko', 'Heron', 'Koala',
+  'Lemur', 'Lynx', 'Moose', 'Newt', 'Otter', 'Owl', 'Panda', 'Puffin', 'Rabbit', 'Raven', 'Seal', 'Wombat'];
+let rolls = 0;
+function roll(b) {
+  const pick = a => a[Math.random() * a.length | 0];
+  let n;
+  do n = pick(ADJ) + ' ' + pick(ANIMAL); while (n === S.name);
+  S.name = input.value = n;
+  b.style.rotate = ++rolls * 90 + 'deg';
+  showName();
+  changed();
 }
 
 // Move one of my days a step round: tentative -> yes -> no -> tentative.
@@ -350,6 +367,8 @@ app.addEventListener('click', async e => {
     step(b);
   } else if (b.dataset.week) {
     setWeek(+b.dataset.week);
+  } else if (b.matches('.roll')) {
+    roll(b);
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.x')) {

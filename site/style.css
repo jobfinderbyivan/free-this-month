@@ -56,6 +56,8 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:#D9D9D6}
 .dots .on::after{background:var(--ink)}
 .dots.quiet button:not(:focus-visible),.dots .more:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.roll{display:grid;place-items:center;width:44px;height:44px;color:#808080;transition:rotate .3s ease-out}
+.roll .i{width:30px;height:30px;stroke-width:1.8}
 .go{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:var(--ink);color:#fff;transition:transform .2s}
 .go[hidden]{display:none}
 .go:active{transform:scale(.94)}
