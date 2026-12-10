@@ -173,15 +173,17 @@ export function dust(cv, a, b, copy, still, gone) {
   cv.addEventListener('transitionend', () => cv.classList.contains('gone') && gone());
   const app = !!window.__TAURI__;  // in the app a finger counts too: pressing it or sliding onto it, since the app can always copy
   const near = e => {
-    if (!cv.isConnected) return removeEventListener('pointermove', near), removeEventListener('pointerdown', near);
+    if (!cv.isConnected) return removeEventListener('pointermove', near), removeEventListener('pointerdown', near), removeEventListener('touchmove', slide);
     if (e.pointerType !== 'mouse' && !app || still) return;
     const r = cv.getBoundingClientRect(), k = W / r.width, pad = 6 * dpr;
     mx = (e.clientX - r.left) * k; my = (e.clientY - r.top) * k;
     if (mx < Ax - pad || mx > Ax + Aw + pad || my < Ay - pad || my > Ay + Ah + pad) armed = true;
     else if (armed && phase === 'rest') boom();
   };
+  // A finger moving up or down is a scroll: the browser takes the pointer (pointercancel), but touch moves still come.
+  const slide = e => near(e.touches[0]);
   addEventListener('pointermove', near);
-  if (app) addEventListener('pointerdown', near);
+  if (app) addEventListener('pointerdown', near), addEventListener('touchmove', slide, { passive: true });
   rest();
   armed = true;  // a mouse already on it when it appears (the share button takes the tick's place) sets it off with its first move
   return (cx, cy) => {  // a tap or click: from where it landed, or from the middle for a key press
