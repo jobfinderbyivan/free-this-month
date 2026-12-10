@@ -1,6 +1,6 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
-import { nameText, dust, wordsArt } from './namefont.js';
+import { dust, wordsArt } from './namefont.js';
 
 const app = document.getElementById('app');
 
@@ -53,9 +53,19 @@ const ICON = {
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 // Today's column: a pin over a caret pointing down at its date, and a caret pointing up from under its last square, like a picker.
 const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
-  + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>';
-const UP = '<svg viewBox="0 0 8 5" aria-hidden="true"><path d="M0 5h8L4 0z"/></svg>';
-const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
+  + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 4.8 4.4"><path d="M0 0h4.8L2.4 4.4z"/></svg></span>';
+const UP = '<svg viewBox="0 0 4.8 4.4" aria-hidden="true"><path d="M0 4.4h4.8L2.4 0z"/></svg>';  // the wheel's pointer, turned up
+// A square is a selector's frame: four thick corner brackets in the day's colour, and a soft fill inside once it is marked.
+// Its + (yes) or x (no) shows only on a new schedule before the wheel gives a name; after that, colour alone.
+const BR = '<svg class="br" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="8" width="28" height="28" rx="7"/>'
+  + '<path d="M3 14A11 11 0 0 1 14 3M30 3A11 11 0 0 1 41 14M41 30A11 11 0 0 1 30 41M14 41A11 11 0 0 1 3 30"/></svg>';
+const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M12 6v12M6 12h12"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
+// A row's name sits in its first squares, a letter in each (a name over seven letters shares them), over the days' colours.
+const slots = name => {
+  const ch = [...normalize(name || '')], per = Math.ceil(ch.length / 7) || 1;
+  return Array.from({ length: 7 }, (_, j) => ch.slice(j * per, j * per + per).join('').trim());
+};
+const inSquare = s => `<span class="lt${s ? ' n' + Math.min([...s].length, 3) : ''}">${s ? text(s, letterColour) : ''}</span>`;
 // A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
 const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
 const NEXT = { '': 'yes', yes: 'no', no: '' }, ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
@@ -83,12 +93,11 @@ async function icon(name) {
   return `<span class="ic" style="background:conic-gradient(${g})">${d ? `<svg viewBox="-1 -1 2 2"><path d="${d}" stroke="#fff" stroke-width=".05"/></svg>` : ''}</span>`;
 }
 
-// The name field: a real input kept invisible, with the typed name shown over it as colours.
-// A name comes only from the wheel; after that it can be edited, up to 20 characters.
-const nameEl = document.createElement('label');
-nameEl.className = 'name';
-nameEl.innerHTML = '<input maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"><span class="shown"></span>';
-const input = nameEl.querySelector('input');
+// The name: a real input kept invisible (never the system's caret or selection), its letters drawn in my row's first squares.
+// A name comes only from the wheel. After that, holding my row selects the whole name (drawn by us) and opens the keyboard,
+// and typing replaces it, up to 20 characters.
+const input = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="20" autocomplete="off" '
+  + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name">' }).content.firstChild;
 input.addEventListener('input', e => {
   if (!e.isComposing && clean(input.value) !== input.value) input.value = clean(input.value);
   S.name = input.value;
@@ -98,14 +107,28 @@ input.addEventListener('input', e => {
 input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
 input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 // shortcut: the drawn caret always sits at the end, so the real one is pinned there too (no mid-name editing).
-for (const ev of ['keyup', 'pointerup', 'focus', 'select']) input.addEventListener(ev, () => input.setSelectionRange(1e3, 1e3));
+input.addEventListener('keyup', () => input.selectionStart === input.selectionEnd && input.setSelectionRange(1e3, 1e3));
+for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => showName());
+input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
 
-// A name is drawn in bubble letters, each letter in its colour.
-const colours = name => nameText(normalize(name), letterColour);
-
-function showName() {
-  const caret = '<i class="caret"></i>';
-  nameEl.querySelector('.shown').innerHTML = S.name ? colours(S.name) + caret : caret + `<span class="ph">${text('NAME')}</span>`;
+// My row's squares, drawn from the name and the editing state: the letters, our own selection (all of it, after a hold) and our
+// own caret (in the square the next letter goes into). The x that takes my row away shows while I'm editing.
+let holding = false, xDown = false;
+function showName(leaving) {
+  const sl = slots(S.name), n = [...normalize(S.name)].length, on = !leaving && document.activeElement === input;
+  const all = n > 0 && (holding || on && input.selectionStart === 0 && input.selectionEnd >= input.value.length);
+  app.classList.toggle('marks', !S.slug && !n);
+  app.querySelectorAll('.c.ed').forEach(c => {
+    const j = c.dataset.i % 7, s = sl[j];
+    c.querySelector('.lt').outerHTML = inSquare(s);
+    c.classList.toggle('sel', all && !!s);
+    c.classList.toggle('cur', on && !all && j === Math.min(n, 6));
+    c.classList.toggle('end', n > 6);
+  });
+  const x = app.querySelector('.x'), last = [...app.querySelectorAll('.grid:not(.ghost) .c.ed')].filter(c => c.offsetParent).at(-1);
+  if (!x || !last) return;
+  x.hidden = !(on || holding || xDown || leaving === x);
+  Object.assign(x.style, { top: last.offsetTop + last.offsetHeight + 4 + 'px', left: last.offsetLeft + last.offsetWidth - 36 + 'px' });
 }
 
 async function load() {
@@ -134,20 +157,23 @@ async function render() {
     const [y, m, dd] = S.start.split('-').map(Number), d = new Date(y, m - 1, dd + i);
     return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d), today: iso(d) === iso(new Date()) };
   });
-  const cells = (mask, no, ed) => cols.map(c => {
-    const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`;
-    return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${MK}</button>`
-      : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${c.label}">${MK}</div>`;
-  }).join('');
+  const cells = (mask, no, ed, name, who) => {
+    const sl = slots(name);
+    return cols.map(c => {
+      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = BR + MK + inSquare(sl[c.i % 7]);
+      return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${inner}</button>`
+        : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${who}, ${c.label}">${inner}</div>`;
+    }).join('');
+  };
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
-  let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${c.today ? TODAY : ''}${text(c.wd)}${text(String(c.dn))}</div>`).join('');
-  if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
-  for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
-  h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
-  h += cells(S.mask, S.no, true);
-  if (cols.some(c => c.today)) h += '<div class="who hd" style="min-height:0"></div>' + cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
-  app.querySelector('.slot').replaceWith(nameEl);
+  let h = cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${c.today ? TODAY : ''}${text(c.wd)}${text(String(c.dn))}</div>`).join('');
+  if (S.rows.length) h += cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
+  for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
+  h += cells(S.mask, S.no, true, S.name);
+  if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`
+    + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
+  app.append(input);
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
   sync();
@@ -198,10 +224,7 @@ function lightFuse() {
 
 // Everything that follows from the current state without rebuilding the page.
 function sync() {
-  // The name bar shows once one of my days is marked; with a name typed, the bar's line goes and the name stays.
   const named = !!normalize(S.name);
-  app.querySelector('.me').classList.toggle('hide', !(S.mask || S.no || named));
-  nameEl.classList.toggle('named', named);
   input.disabled = !named;  // nothing to type into until the wheel gives a name; emptied, it waits for the wheel again
   app.querySelector('.roll').classList.toggle('call', !named);  // no name yet: the wheel wiggles now and then to be tapped
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
@@ -358,7 +381,7 @@ function wheelNames() {
 // 350 ms throws it: friction and drag, dw/dt = -(MU + DRAG w), slow it, and below 120 deg/s the spring eases it onto the next
 // wedge ahead. The name follows the wedge under the pointer as it turns, and is kept when the wheel comes to rest. Frames run
 // only while it moves.
-const STEP = 45, K = 55, C = 13, MU = 260, DRAG = 1, THROW = 1000;
+const STEP = 45, K = 18, C = 7.6, MU = 150, DRAG = .6, THROW = 400;
 let th = -22.5, om = 0, goal = th, mode = 'rest', lastTap = 0, t0 = 0, names = [], before = '';  // th: degrees clockwise
 const under = () => ((Math.floor(-th / STEP) % 8) + 8) % 8;  // the wedge under the pointer
 function turned() {
@@ -489,9 +512,11 @@ function setWeek(w) {
 }
 
 // A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
-let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false;
+let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
+app.addEventListener('contextmenu', e => e.target.closest('.c') && e.preventDefault());  // a hold is ours, not the system's menu
 app.addEventListener('pointerdown', e => {
-  if (e.button || e.target.closest('.name, button:not(.c)')) return press = null;
+  xDown = !!e.target.closest('.x');  // the x stays while my name loses focus to it
+  if (e.button || e.target.closest('button:not(.c)')) return press = null;
   const c = e.target.closest('.c.ed'), sliding = !!landing;
   if (sliding) land();  // a slide still running ends now; a tap during it marks nothing, the days moved under it
   if (c) {
@@ -500,11 +525,16 @@ app.addEventListener('pointerdown', e => {
   }
   press = [e.clientX, e.clientY, sliding ? null : c];
   drag = false;
+  clearTimeout(holdT);
+  // Holding one of my squares, once there's a name: the whole name shows selected, and lifting the finger opens the keyboard.
+  if (c && !sliding && !input.disabled) holdT = setTimeout(() => { holding = true; navigator.vibrate?.(12); showName(); }, 450);
 });
 addEventListener('pointermove', e => {
   const g = grid();
   if (!press || !g) return;
   const dx = e.clientX - press[0], dy = e.clientY - press[1];
+  if (Math.hypot(dx, dy) > 10) clearTimeout(holdT);
+  if (holding) return;
   if (!drag) {
     if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy)) return;
     drag = true;
@@ -524,12 +554,23 @@ addEventListener('pointerup', e => {
   if (!press) return;
   const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y, dragged = letGo();
   press = null;
+  clearTimeout(holdT);
+  if (holding) {  // inside the lift, so a phone opens its keyboard
+    holding = false;
+    input.style.top = c.offsetTop + 'px';  // where the system scrolls to keep it in view
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(0, input.value.length);
+    return showName();
+  }
+  if (c && document.activeElement === input) input.blur();  // a tap on a day ends the editing
   if (Math.abs(dx) > 30 && Math.abs(dx) > 1.5 * Math.abs(dy)) setWeek(S.week + (dx < 0 ? 1 : -1));
   else if (dragged) setWeek(S.week);
   else if (c && Math.hypot(dx, dy) < 12) step(c);
 });
 addEventListener('pointercancel', () => {
   press = null;
+  clearTimeout(holdT);
+  if (holding) { holding = false; showName(); }
   if (letGo()) setWeek(S.week);
 });
 app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
@@ -562,6 +603,7 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.link')) {
     b.blow?.(e.clientX, e.clientY);  // inside the click, so every browser lets it copy
   } else if (b.matches('.x')) {
+    xDown = false;
     await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
     forget();
     [S.name, S.mask, S.no, input.value] = ['', 0, 0, ''];

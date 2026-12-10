@@ -12,27 +12,25 @@ button{all:unset;cursor:pointer}
 svg.t{display:block;overflow:visible;flex:none}
 main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touch-action:pan-y;position:relative}
 
-/* The names sit in a column of no width and hang out to the left, so the seven days centre on the page, the middle one on its
-   centre line with the wheel above it. The margin takes back the gap after that empty column. */
-.grid{display:grid;grid-template-columns:0 repeat(7,var(--cell));gap:var(--gap);align-items:center;margin-left:calc(-1 * var(--gap))}
+/* Seven days, centred on the page, the middle one on its centre line with the wheel above it. Names sit in their rows' squares. */
+.grid{display:grid;grid-template-columns:repeat(7,var(--cell));gap:var(--gap);align-items:center}
 .p0 [data-w]:not([data-w="0"]),.p1 [data-w]:not([data-w="1"]),.p2 [data-w]:not([data-w="2"]),.p3 [data-w]:not([data-w="3"]){display:none}
 /* Only what differs between weeks moves: the dates, the days and the tallies follow the finger. Weekday letters stay. */
 .grid :is(.c,.s,.tb),.grid .h>svg:last-of-type,.grid .td{transform:translateX(var(--dx,0px));transition:transform .22s ease-out,background .15s}
 .drag :is(.c,.s,.tb),.drag .h>svg:last-of-type,.drag .td{transition:background .15s}
 .ghost{position:absolute;pointer-events:none;margin:0}  /* placed by app.js at the grid's own box */
-.ghost .who,.ghost .h>svg:first-of-type{visibility:hidden}  /* the copy brings only what moves */
+.ghost .h>svg:first-of-type{visibility:hidden}  /* the copy brings only what moves */
 @media (prefers-reduced-motion:reduce){.grid :is(.c,.s,.tb),.grid .h>svg:last-of-type,.grid .td{transition:background .15s}}
-.who{position:relative;z-index:1;background:var(--bg);display:flex;align-items:center;gap:10px;justify-self:end;width:max-content;min-width:96px;min-height:var(--cell);font-size:13px;overflow:hidden}
 .ic{position:relative;width:30px;height:30px;border-radius:50%;flex:none;background:var(--line)}
 .ic svg{position:absolute;inset:0;width:100%;height:100%}
-.h{position:relative;display:grid;justify-items:center;gap:6px;padding:28px 0 4px;font-size:13px}  /* every header keeps room for today's marks, so all stay level */
+.h{position:relative;display:grid;justify-items:center;gap:6px;padding:36px 0 4px;font-size:13px}  /* every header keeps room for today's marks, so all stay level */
 .td{position:absolute;left:50%;translate:-50% 0;display:grid;justify-items:center;gap:3px;color:var(--ink)}  /* today's marks, sliding with the dates */
-.td svg{display:block;width:8px;height:5px;fill:currentColor}
+.td svg{display:block;width:10.75px;height:9.86px;fill:currentColor}  /* the wheel's pointer: its shape, size and colour */
 .td.top{top:-3px;gap:6px}  /* the icon a little above its caret */
-.td .pin{width:14px;height:14px;fill:var(--pin,var(--we))}
+.td .pin{width:19px;height:19px;fill:var(--pin,var(--we))}
 .td .pin circle{fill:var(--bg)}
 .tb{display:grid;justify-items:center;color:var(--ink)}  /* under today's last square, the caret pointing up at it */
-.tb svg{display:block;width:8px;height:5px;fill:currentColor}
+.tb svg{display:block;width:10.75px;height:9.86px;fill:currentColor}
 /* The self-destruct candle, beside the wheel at the top right of the squares, its foot level with the wheel's; it melts as its
    time runs out and its flame flickers now and then (app.js, candle()). Wide: the days are centred, 7 cells and 6 gaps. */
 .fuse{position:absolute;top:-20px;left:calc(50% + 3.5 * var(--cell) + 3 * var(--gap) - 40px);z-index:5;width:40px;height:84px}
@@ -45,15 +43,30 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 @media (prefers-reduced-motion:reduce){.flame{animation:none}}
 .h>svg:first-of-type{font-size:9px;color:var(--mute);stroke-width:2.6}
 .h.we>svg:first-of-type{color:var(--we);stroke-width:3.3}  /* SA and SU: bold and coloured; their days look like any other */
-.c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
-.c.yes{background:var(--yes)}
-.c.no{background:var(--no)}
+/* A square: four thick corner brackets in the day's colour, and a soft fill inside once it is marked (BR in app.js) */
+.c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);color:var(--wk0);transition:color .15s;-webkit-touch-callout:none}
+.c>*{grid-area:1/1}
+.br{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.br path{fill:none;stroke:currentColor;stroke-width:5.5;stroke-linecap:round}
+.br rect{fill:currentColor;opacity:0;transition:opacity .15s}
+.yes .br rect,.no .br rect{opacity:.24}
+.c.yes{color:var(--yes)}
+.c.no{color:var(--no)}
 .c.ed{cursor:pointer}
 .c:has(.tt){z-index:2}  /* the TENTATIVE label sits over the row above, names included */
-.mk{width:46%;height:46%;fill:none;stroke:var(--bg);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transform:scale(.6);transition:transform .15s}
+.mk{width:46%;height:46%;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;transform:scale(.6);transition:transform .15s}
 .mk path{opacity:0;transition:opacity .15s}
 .yes .mk,.no .mk{transform:none}
 .yes .ck,.no .xk{opacity:.85}
+main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the wheel gives a name */
+.lt{position:relative;display:grid;place-items:center;font-size:17px;pointer-events:none}  /* a letter of the row's name */
+.lt.n2{font-size:12px}
+.lt.n3{font-size:9px}
+/* My name, being edited: our own selection (the letters' squares lit) and caret, never the system's */
+.c.sel .br rect{fill:var(--ink);opacity:.3}
+.c.cur::after{content:'';position:absolute;left:50%;top:24%;bottom:24%;width:2.5px;margin-left:-1.25px;border-radius:2px;background:var(--ink);animation:blink 1.1s steps(1) infinite}
+.c.cur.end::after{left:auto;right:10%}
+.ni{position:absolute;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;pointer-events:none;caret-color:transparent}
 .tt{position:absolute;left:50%;bottom:calc(100% + 6px);z-index:1;padding:6px 8px;border-radius:8px;background:var(--ink);color:var(--bg);
   font-size:8px;pointer-events:none;transform:translateX(-50%);animation:tt 1.2s ease-out forwards}
 @keyframes tt{0%{opacity:0;transform:translate(-50%,4px)}15%,60%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
@@ -61,19 +74,9 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .s i{position:absolute;inset:auto 0 0;height:calc(var(--f) * 100%);background:var(--dim);transition:height .2s}
 .s.best{box-shadow:inset 0 0 0 2px var(--ink)}
 
-.name{position:relative;display:flex;align-items:center;min-width:150px;height:34px;padding:0 2px;border-bottom:2px solid var(--line);
-  font-size:13px;cursor:text;transition:opacity .25s,transform .25s,visibility .25s,border-color .25s}
-.name input{position:absolute;inset:0;width:100%;opacity:0;font-size:16px;border:0;padding:0;-webkit-user-select:text;user-select:text}
-.me.hide .name,.me.hide .x{opacity:0;transform:translateX(-10px);pointer-events:none;visibility:hidden}
-.name.named:not(:focus-within){border-bottom-color:transparent}
-.name:has(input:disabled){cursor:default}
-.ph{color:var(--mute)}
-.shown{display:flex;align-items:center;min-width:0}
-svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px}  /* names, in site/namefont.js; long ones shrink to fit */
-.caret{width:2px;height:15px;margin:0 3px;background:var(--ink);visibility:hidden}
-.name:focus-within .caret{visibility:visible;animation:blink 1.1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
-.x{display:grid;place-items:center;width:36px;height:36px;margin-left:auto;color:var(--mute)}
+.x{position:absolute;z-index:3;display:grid;place-items:center;width:36px;height:36px;color:var(--mute)}  /* placed by showName() under my row */
+.x[hidden]{display:none}
 
 .i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .x .i{width:18px;height:18px}
@@ -122,9 +125,7 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 
 @media (max-width:819px){
-  .grid{grid-template-columns:repeat(7,minmax(0,1fr));width:min(100%,400px);margin-left:0}
-  .who{grid-column:1/-1;min-height:40px;justify-self:stretch;width:auto;min-width:0}  /* a name on its own line above its days */
-  .who.hd{display:none}
+  .grid{grid-template-columns:repeat(7,minmax(0,1fr));width:min(100%,400px)}
   .c{width:auto;height:auto;aspect-ratio:1}
 }
 
