@@ -69,9 +69,10 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 .roll.call{animation:beckon 3.2s ease-in-out infinite}  /* no name yet: a wiggle every few seconds */
 @keyframes beckon{0%,70%,100%{rotate:0deg}77%{rotate:-16deg}85%{rotate:12deg}93%{rotate:-5deg}}
 @media (prefers-reduced-motion:reduce){.roll.call{animation:none}.wheel .spin{transition:none}}
-.link{display:block;padding:12px 14px;font-size:11px;color:var(--ink);max-width:100%}
+.link{display:block;padding:12px 14px;font-size:11px;color:var(--ink);max-width:100%;position:relative;z-index:3}  /* above the grid, for the blast */
 .link svg{max-width:100%}
-.link canvas{display:block}  /* drawn by dust() in site/namefont.js */
+.link canvas{display:block;pointer-events:none;transition:opacity .4s}  /* drawn by dust() in site/namefont.js */
+.link canvas.gone{opacity:0;transition:opacity .9s .8s}  /* Copied to Clipboard holds, then fades */
 .link.new{animation:flash .6s steps(1),float 1.8s ease-in-out .6s 3}  /* flashes in, hovers about for a bit, then rests */
 @keyframes flash{0%,40%,80%{opacity:0}20%,60%,100%{opacity:1}}
 @keyframes float{0%,100%{translate:0 0}25%{translate:-7px -4px}50%{translate:0 -8px}75%{translate:7px -4px}}

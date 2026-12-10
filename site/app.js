@@ -197,20 +197,24 @@ function oops() {
   go.classList.add('err');
 }
 
-// The link in the names' bubble letters, made of particles that only a mouse can push about.
+// The link in the names' bubble letters, made of particles: a mouse touching it blows it up and copies it (site/namefont.js).
+const copyLink = () => navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
 function drawLink(b) {
   b.innerHTML = '<canvas aria-hidden="true"></canvas>';
-  dust(b.firstChild, location.host + location.pathname, letterColour, 11, app.clientWidth - 40, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  dust(b.firstChild, location.host + location.pathname, 'Copied to Clipboard', letterColour, 11, app.clientWidth - 40, copyLink,
+    matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 // Tapping the link copies it; it screams COPIED TO CLIPBOARD and flashes away, then the link comes back (animationend below).
 function copy(b) {
-  navigator.clipboard?.writeText(location.href).then(() => {
+  if (b.querySelector('canvas.busy')) return;  // a mouse already set it off
+  copyLink().then(ok => {
+    if (!ok) return;
     b.classList.remove('new', 'scream');
     b.innerHTML = text('COPIED TO CLIPBOARD');
     void b.offsetWidth;
     b.classList.add('scream');
-  }, () => {});
+  });
 }
 
 function slug() {
