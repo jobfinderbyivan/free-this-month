@@ -46,7 +46,9 @@ PAGE = re.compile(r"^/(s/[A-Za-z0-9]{10}|palette)?$")
 R_ONE = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})$")
 R_ROWS = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows$")
 R_ROW = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows/([0-9]{1,12})$")
-LIVE = "date(start, '+' || (days + 29) || ' days') >= date('now')"  # 30 days after the last day
+# 30 days after the last day, or sooner when its maker lit a fuse (doom: when it runs out, Unix seconds)
+LIVE = "date(start, '+' || (days + 29) || ' days') >= date('now') AND (doom IS NULL OR doom > CAST(strftime('%s', 'now') AS INTEGER))"
+FUSES = (0, 59, 86400, 604800, 2592000)  # off, 59 seconds, a day, a week, 30 days
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL);
@@ -78,6 +80,9 @@ def init_db():
         con.executescript(SCHEMA)
         if "nomask" not in [c[1] for c in con.execute("PRAGMA table_info(people)")]:  # databases made before the no-days
             con.execute("ALTER TABLE people ADD COLUMN nomask INTEGER NOT NULL DEFAULT 0")
+        if "doom" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # and before the self-destruct
+            con.execute("ALTER TABLE schedules ADD COLUMN fuse INTEGER")
+            con.execute("ALTER TABLE schedules ADD COLUMN doom INTEGER")
         expire(con)
         con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
 
@@ -217,11 +222,13 @@ class Handler(SimpleHTTPRequestHandler):
         if self.limited("read"):
             return
         with db() as con:
-            s = con.execute("SELECT start, days FROM schedules WHERE slug=? AND %s" % LIVE, (m[1],)).fetchone()
+            s = con.execute("SELECT start, days, fuse, doom FROM schedules WHERE slug=? AND %s" % LIVE, (m[1],)).fetchone()
             rows = con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (m[1],)).fetchall()
         if not s:
             return self.reply(404, {"error": "not found"})
-        self.reply(200, {"start": s[0], "days": s[1], "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
+        # left: seconds until it self-destructs, so a page's clock being off doesn't matter. The first row is the maker's.
+        self.reply(200, {"start": s[0], "days": s[1], "fuse": s[2] or 0, "left": s[3] and s[3] - int(time.time()),
+                         "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -233,8 +240,12 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(404, {"error": "not found"})
 
     def do_PUT(self):
-        m = R_ROW.match(urlsplit(self.path).path)
-        return self.write("edit", m[1], int(m[2])) if m else self.reply(404, {"error": "not found"})
+        path = urlsplit(self.path).path
+        m = R_ROW.match(path)
+        if m:
+            return self.write("edit", m[1], int(m[2]))
+        m = R_ONE.match(path)
+        return self.write("fuse", m[1]) if m else self.reply(404, {"error": "not found"})
 
     def do_DELETE(self):
         m = R_ROW.match(urlsplit(self.path).path)
@@ -277,7 +288,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(503, {"error": "full"})
             if con.execute("SELECT 1 FROM schedules WHERE slug=?", (slug,)).fetchone():
                 return self.reply(409, {"error": "taken"})
-            con.execute("INSERT INTO schedules VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
+            con.execute("INSERT INTO schedules(slug,start,days,created) VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
                               (slug, *row, sha(tok), now, now))
         self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})
@@ -317,6 +328,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             con.execute("UPDATE people SET name=?, mask=?, nomask=?, updated=? WHERE id=?", (*row, int(time.time()), rid))
         self.reply(200, {"ok": True})
+
+    def w_fuse(self, obj, slug):
+        """The maker (the schedule's first row) lights, changes or puts out its self-destruct."""
+        fuse = obj.get("fuse")
+        if fuse not in FUSES or isinstance(fuse, bool):
+            return self.reply(400, {"error": "bad fuse"})
+        with db() as con:
+            r = con.execute("SELECT p.tok FROM people p JOIN schedules s USING(slug) WHERE p.slug=? AND %s ORDER BY p.id LIMIT 1" % LIVE,
+                            (slug,)).fetchone()
+            if not r:
+                return self.reply(404, {"error": "not found"})
+            if not hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or "")):
+                return self.reply(403, {"error": "not the maker"})
+            con.execute("UPDATE schedules SET fuse=?, doom=? WHERE slug=?", (fuse or None, fuse and int(time.time()) + fuse or None, slug))
+        self.reply(200, {"left": fuse or None})
 
     def w_delete(self, obj, slug, rid):
         with db() as con:

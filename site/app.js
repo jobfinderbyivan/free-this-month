@@ -39,6 +39,7 @@ const LETTER = {}, letterLch = c => (k => LETTER[k] ??= (r => [.72 + .14 * r(), 
 const letterColour = c => ok(...letterLch(c));
 // The name wheel: eight bright wedges across the same side of the colour wheel, a hub, and a pointer that stays put.
 const WEDGE = Array.from({ length: 8 }, (_, i) => [rnd(.72, .86), rnd(.13, .18), O - 105 + i * 30]);  // OKLCH
+document.documentElement.style.setProperty('--pin', ok(...WEDGE[6]));  // today's pin
 const WHEEL = '<svg class="wheel" viewBox="-12 -13 24 25" aria-hidden="true"><g class="spin">' + Array.from({ length: 8 }, (_, i) => {
   const p = a => `${+(10.5 * Math.sin(a * Math.PI / 4)).toFixed(2)} ${+(-10.5 * Math.cos(a * Math.PI / 4)).toFixed(2)}`;
   return `<path fill="${ok(...WEDGE[i])}" d="M0 0L${p(i)}A10.5 10.5 0 0 1 ${p(i + 1)}Z"/>`;
@@ -50,9 +51,9 @@ const ICON = {
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
 };
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
-// Today's column: a calendar page over a caret pointing down at its date, and a caret pointing up from under its last square, like a picker.
-const TODAY = '<span class="td top" aria-hidden="true"><svg viewBox="0 0 12 12"><rect x="1.5" y="2.5" width="9" height="8" rx="1.8"/>'
-  + '<path d="M1.5 5.4h9M4.2 1.3v2.4M7.8 1.3v2.4"/><circle cx="6" cy="8" r="1.2"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>';
+// Today's column: a pin over a caret pointing down at its date, and a caret pointing up from under its last square, like a picker.
+const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
+  + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 8 5"><path d="M0 0h8L4 5z"/></svg></span>';
 const UP = '<svg viewBox="0 0 8 5" aria-hidden="true"><path d="M0 5h8L4 0z"/></svg>';
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 // A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
@@ -62,7 +63,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
-const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
+const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
 const store = () => 'wruf:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkAt = 0, linkGone = false;  // made: on this page; linkAt: when the link may first show
 
@@ -113,6 +114,7 @@ async function load() {
   if (typeof d !== 'object') return;
   S.start = d.start;
   S.days = d.days;
+  [S.maker, S.fuse, S.endAt] = [d.rows[0]?.id, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the first row is the maker's
   S.mine = JSON.parse(localStorage.getItem(store()) || 'null');
   const me = S.mine && d.rows.find(r => r.id === S.mine.id);
   if (S.mine && !me) forget();
@@ -149,6 +151,49 @@ async function render() {
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
   sync();
+  placeFuse();
+}
+
+// The self-destruct: a candle in the top right corner. Its maker taps it on through off, 59 seconds, a day, a week and 30 days.
+// Its size says which: a week is one band of wax, 30 days four, a day and 59 seconds shorter stubs. Lit, it melts down as the time
+// runs out (a CSS animation, started part-way through), and its flame flickers now and then. Others see it only while it burns.
+const FUSES = [0, 59, 86400, 604800, 2592000], TALL = [60, 5, 9, 15, 60], WAX = [5, 7, 0, 3, 6];
+const FUSE_LABEL = ['No self-destruct', 'Deletes in 59 seconds', 'Deletes in a day', 'Deletes in a week', 'Deletes in 30 days'];
+let fuseQ = Promise.resolve(), fuseT = 0;
+function candle(k) {
+  const h = TALL[k], top = 78 - h, total = FUSES[k] * 1000, left = Math.max(0, S.endAt - Date.now());
+  let wax = `<rect x="12" y="${top}" width="16" height="${h}" fill="${ok(...WEDGE[WAX[k]])}"/>`;
+  for (let i = 1; i < h / 15; i += 2) wax += `<rect x="12" y="${top + 15 * i}" width="16" height="15" fill="#fff" opacity=".16"/>`;  // weeks
+  const flame = k ? `<g class="flame"><path d="M20 ${top - 18}c3.2 4.3 4.8 6.4 4.8 8.6a4.8 4.8 0 0 1-9.6 0c0-2.2 1.6-4.3 4.8-8.6z" fill="#ffc35c"/>`
+    + `<ellipse cx="20" cy="${top - 8}" rx="1.8" ry="2.6" fill="#fff4cc"/></g>` : '';
+  const melt = k ? ` class="melt" style="--h:${h}px;animation-duration:${total}ms;animation-delay:${left - total}ms"` : '';
+  return `<svg viewBox="0 0 40 84" aria-hidden="true"><defs><clipPath id="fz"><rect y="-20" width="40" height="98"/></clipPath>`
+    + `<clipPath id="wx"><rect x="12" y="${top}" width="16" height="${h}" rx="2.5"/></clipPath></defs>`
+    + `<rect x="8" y="78" width="24" height="4" rx="2" fill="var(--dim)"/><g clip-path="url(#fz)"><g${melt}>`
+    + `<g clip-path="url(#wx)">${wax}</g><path d="M20 ${top}v-4" stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round"/>${flame}</g></g></svg>`;
+}
+function placeFuse() {
+  clearTimeout(fuseT);
+  const ms = S.fuse && S.endAt - Date.now();
+  if (ms && ms < 2 ** 31 - 1) fuseT = setTimeout(load, Math.max(0, ms) + 300);  // shortcut: a page open over 24 days won't see it go; coming back to it will
+  const maker = !!S.slug && S.mine?.id === S.maker, k = Math.max(0, FUSES.indexOf(S.fuse));
+  let el = app.querySelector('.fuse');
+  if (!maker && !S.fuse) return el?.remove();
+  if (el?.tagName !== (maker ? 'BUTTON' : 'DIV')) {
+    el?.remove();
+    el = document.createElement(maker ? 'button' : 'div');
+    el.className = 'fuse';
+    if (!maker) el.setAttribute('role', 'img');
+    app.append(el);
+  }
+  el.setAttribute('aria-label', FUSE_LABEL[k]);
+  el.innerHTML = candle(k);
+}
+function lightFuse() {
+  const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length], tok = S.mine.tok;
+  S.endAt = f && Date.now() + f * 1000;
+  placeFuse();
+  fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).catch(() => load());  // one at a time, so the last tap wins
 }
 
 // Everything that follows from the current state without rebuilding the page.
@@ -257,6 +302,7 @@ async function create() {
     S.slug = s;
     made = true;
     S.mine = { id: r.id, tok: r.tok };
+    S.maker = r.id;
     localStorage.setItem(store(), JSON.stringify(S.mine));
     history.replaceState(null, '', '/s/' + s);
     render();
@@ -509,6 +555,8 @@ app.addEventListener('click', async e => {
     setWeek(+b.dataset.week);
   } else if (b.matches('.roll')) {
     roll();
+  } else if (b.matches('.fuse')) {
+    lightFuse();
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.link')) {

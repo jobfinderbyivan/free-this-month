@@ -7,6 +7,7 @@ import sqlite3
 import string
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -57,7 +58,7 @@ class Api(unittest.TestCase):
         self.assertEqual(self.create(slug="AbCdE12345")[0], 409)
         s = "/api/schedules/" + made["slug"]
         code, got = self.json("GET", s)
-        self.assertEqual(got, {"start": TODAY, "days": 28, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
+        self.assertEqual(got, {"start": TODAY, "days": 28, "fuse": 0, "left": None, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
         code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192, "no": 2})
         self.assertEqual(code, 201)
         row = "%s/rows/%d" % (s, friend["id"])
@@ -89,7 +90,7 @@ class Api(unittest.TestCase):
             con.execute("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, name TEXT NOT NULL,"
                         " mask INTEGER NOT NULL, tok TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
             con.execute("CREATE TABLE schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL)")
-            con.execute("INSERT INTO schedules VALUES('x', ?, 14, 0)", (TODAY,))
+            con.execute("INSERT INTO schedules(slug,start,days,created) VALUES('x', ?, 14, 0)", (TODAY,))
             con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES('x','x',1,'t',0,0)")
         keep, app.DB_PATH = app.DB_PATH, old
         try:
@@ -111,7 +112,7 @@ class Api(unittest.TestCase):
     def test_expired_schedules_vanish(self):
         old = (datetime.date.fromisoformat(TODAY) - datetime.timedelta(days=44)).isoformat()  # last day 31 days ago
         with sqlite3.connect(app.DB_PATH) as con:
-            con.execute("INSERT INTO schedules VALUES('OLDOLDOLD1', ?, 14, 0)", (old,))
+            con.execute("INSERT INTO schedules(slug,start,days,created) VALUES('OLDOLDOLD1', ?, 14, 0)", (old,))
             con.execute("INSERT INTO people(slug,name,mask,tok,created,updated) VALUES('OLDOLDOLD1','x',1,'t',0,0)")
         self.assertEqual(self.json("GET", "/api/schedules/OLDOLDOLD1")[0], 404)
         self.create()
@@ -128,6 +129,23 @@ class Api(unittest.TestCase):
         finally:
             app.MAX_PEOPLE = old
         self.assertEqual(self.json("POST", rows, {"name": "D", "mask": 1}, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+
+    def test_fuse(self):
+        _, made = self.create()
+        one = "/api/schedules/%s" % made["slug"]
+        _, other = self.json("POST", one + "/rows", {"name": "B", "mask": 1})
+        self.assertEqual(self.json("GET", one)[1]["fuse"], 0)
+        self.assertEqual(self.json("PUT", one, {"fuse": 59}, {"Edit-Token": other["tok"]})[0], 403)  # only the maker
+        self.assertEqual(self.json("PUT", one, {"fuse": 60}, {"Edit-Token": made["tok"]})[0], 400)
+        self.assertEqual(self.json("PUT", one, {"fuse": 86400}, {"Edit-Token": made["tok"]}), (200, {"left": 86400}))
+        got = self.json("GET", one)[1]
+        self.assertEqual(got["fuse"], 86400)
+        self.assertTrue(86398 <= got["left"] <= 86400)
+        self.assertEqual(self.json("PUT", one, {"fuse": 0}, {"Edit-Token": made["tok"]}), (200, {"left": None}))
+        self.assertEqual(self.json("GET", one)[1]["left"], None)
+        with sqlite3.connect(app.DB_PATH) as con:  # a fuse that has run out: the schedule is gone
+            con.execute("UPDATE schedules SET fuse=59, doom=? WHERE slug=?", (int(time.time()) - 1, made["slug"]))
+        self.assertEqual(self.call("GET", one)[0], 404)
 
     def test_one_row_per_wheel_name(self):
         js = (Path(__file__).parent.parent / "site" / "app.js").read_text(encoding="utf-8")

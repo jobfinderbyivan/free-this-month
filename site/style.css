@@ -29,10 +29,18 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .td{position:absolute;left:50%;translate:-50% 0;display:grid;justify-items:center;gap:3px;color:var(--ink)}  /* today's marks, sliding with the dates */
 .td svg{display:block;width:8px;height:5px;fill:currentColor}
 .td.top{top:-3px;gap:6px}  /* the icon a little above its caret */
-.td.top svg:first-child{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round}
-.td.top circle{fill:currentColor;stroke:none}
+.td .pin{width:14px;height:14px;fill:var(--pin,var(--we))}
+.td .pin circle{fill:var(--bg)}
 .tb{display:grid;justify-items:center;color:var(--ink)}  /* under today's last square, the caret pointing up at it */
 .tb svg{display:block;width:8px;height:5px;fill:currentColor}
+/* The self-destruct candle, top right; it melts as its time runs out and its flame flickers now and then (app.js, candle()) */
+.fuse{position:fixed;top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:5;width:40px;height:84px}
+.fuse svg{display:block;width:40px;height:84px;overflow:visible}
+.melt{animation:melt linear forwards}
+@keyframes melt{to{transform:translateY(var(--h))}}
+.flame{transform-box:fill-box;transform-origin:50% 100%;animation:flick 6s ease-in-out infinite}
+@keyframes flick{0%,86%,100%{transform:none}89%{transform:scale(.82,.9) skewX(5deg)}93%{transform:scale(1.07) skewX(-3deg)}}
+@media (prefers-reduced-motion:reduce){.flame{animation:none}}
 .h>svg:first-of-type{font-size:9px;color:var(--mute);stroke-width:2.6}
 .h.we>svg:first-of-type{color:var(--we);stroke-width:3.3}  /* SA and SU: bold and coloured; their days look like any other */
 .c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
