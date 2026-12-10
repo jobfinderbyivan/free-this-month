@@ -21,8 +21,8 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .ic{position:relative;width:30px;height:30px;border-radius:50%;flex:none;background:var(--line)}
 .ic svg{position:absolute;inset:0;width:100%;height:100%}
 .h{display:grid;justify-items:center;gap:6px;padding-bottom:4px;font-size:13px}
-.h svg:first-child{font-size:9px;color:var(--mute);stroke-width:1.9}
-.h.we svg:first-child{color:var(--we);stroke-width:2.5}  /* SA and SU: bold and coloured; their days look like any other */
+.h svg:first-child{font-size:9px;color:var(--mute);stroke-width:2.6}
+.h.we svg:first-child{color:var(--we);stroke-width:3.3}  /* SA and SU: bold and coloured; their days look like any other */
 .c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
 .c.yes{background:var(--yes)}
 .c.no{background:var(--no)}
@@ -69,7 +69,7 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 .roll.call{animation:beckon 3.2s ease-in-out infinite}  /* no name yet: a wiggle every few seconds */
 @keyframes beckon{0%,70%,100%{rotate:0deg}77%{rotate:-16deg}85%{rotate:12deg}93%{rotate:-5deg}}
 @media (prefers-reduced-motion:reduce){.roll.call{animation:none}.wheel .spin{transition:none}}
-.link{display:block;padding:10px 14px;font-size:9px;color:var(--ink);max-width:100%}
+.link{display:block;padding:12px 14px;font-size:11px;color:var(--ink);max-width:100%}
 .link svg{max-width:100%}
 .link.new{animation:flash .6s steps(1),float 1.8s ease-in-out .6s 3}  /* flashes in, hovers about for a bit, then rests */
 @keyframes flash{0%,40%,80%{opacity:0}20%,60%,100%{opacity:1}}

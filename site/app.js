@@ -35,7 +35,6 @@ const WHEEL = '<svg class="wheel" viewBox="-12 -13 24 25" aria-hidden="true"><g 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const ICON = {
-  share: '<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
 };
@@ -164,9 +163,9 @@ function sync() {
     s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
-  go.dataset.act = S.mine ? 'share' : ready ? (S.slug ? 'save' : making ? '' : 'create') : '';  // 'create' only if making it failed
+  go.dataset.act = S.mine ? '' : ready ? (S.slug ? 'save' : making ? '' : 'create') : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
   go.hidden = !go.dataset.act;
-  go.innerHTML = svg(go.dataset.act === 'save' ? 'check' : 'share');
+  go.innerHTML = svg('check');
   go.setAttribute('aria-label', go.dataset.act);
 }
 
@@ -195,16 +194,6 @@ function oops() {
   go.classList.remove('err');
   void go.offsetWidth;
   go.classList.add('err');
-}
-
-// Phones get the share sheet; computers get the link copied, and the button shows a tick.
-function share(url) {
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ url }).catch(() => {});
-  navigator.clipboard?.writeText(url).then(() => {
-    const go = app.querySelector('.go');
-    go.innerHTML = svg('check');
-    setTimeout(sync, 1200);
-  }, () => {});
 }
 
 // Tapping the link copies it; it screams COPIED TO CLIPBOARD and flashes away, then the link comes back (animationend below).
@@ -245,7 +234,6 @@ async function create() {
 
 async function act(go) {
   const kind = go.dataset.act;
-  if (kind === 'share') return share(location.href);
   if (kind === 'create') return create();
   go.disabled = true;
   try {
