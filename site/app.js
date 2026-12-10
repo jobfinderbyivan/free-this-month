@@ -40,9 +40,10 @@ async function icon(name) {
 }
 
 // The name field: a real input kept invisible, with the typed name drawn over it in the app's own letters.
+// A name comes only from the dice; after that it can be edited, up to 20 characters.
 const nameEl = document.createElement('label');
 nameEl.className = 'name';
-nameEl.innerHTML = '<input maxlength="80" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"><span class="shown"></span>';
+nameEl.innerHTML = '<input maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name"><span class="shown"></span>';
 const input = nameEl.querySelector('input');
 input.addEventListener('input', e => {
   if (!e.isComposing && clean(input.value) !== input.value) input.value = clean(input.value);
@@ -110,6 +111,7 @@ function sync() {
   const named = !!normalize(S.name);
   app.querySelector('.me').classList.toggle('hide', !(S.mask || S.no || named));
   nameEl.classList.toggle('named', named);
+  input.disabled = !named;  // nothing to type into until the dice gives a name; emptied, it waits for the dice again
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
   const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
   const shown = Math.max(marks ? ((31 - Math.clz32(marks)) / 7 | 0) + 1 : 1, S.week + 1), dots = app.querySelector('.dots');
@@ -201,16 +203,11 @@ async function act(go) {
   }
 }
 
-// The dice: a random name for my row, an adjective and an animal; the die turns a quarter each roll.
-const ADJ = ['Brave', 'Calm', 'Clever', 'Cosy', 'Curious', 'Daring', 'Eager', 'Fuzzy', 'Gentle', 'Happy', 'Jolly', 'Lucky',
-  'Merry', 'Mellow', 'Nimble', 'Plucky', 'Quiet', 'Rosy', 'Sleepy', 'Snappy', 'Sunny', 'Swift', 'Witty', 'Zesty'];
-const ANIMAL = ['Badger', 'Bear', 'Beaver', 'Bison', 'Crane', 'Dolphin', 'Falcon', 'Ferret', 'Fox', 'Gecko', 'Heron', 'Koala',
-  'Lemur', 'Lynx', 'Moose', 'Newt', 'Otter', 'Owl', 'Panda', 'Puffin', 'Rabbit', 'Raven', 'Seal', 'Wombat'];
+// The dice: a random name for my row, three digits, never the one I have or anyone else's here; the die turns a quarter each roll.
 let rolls = 0;
 function roll(b) {
-  const pick = a => a[Math.random() * a.length | 0];
   let n;
-  do n = pick(ADJ) + ' ' + pick(ANIMAL); while (n === S.name);
+  do n = String(Math.random() * 1000 | 0).padStart(3, '0'); while (n === S.name || S.rows.some(r => r.name === n));  // at most 100 rows of 1000
   S.name = input.value = n;
   b.style.rotate = ++rolls * 90 + 'deg';
   showName();
