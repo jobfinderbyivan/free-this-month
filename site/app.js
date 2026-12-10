@@ -89,12 +89,12 @@ async function render() {
     return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d) };
   });
   const cells = (mask, no, ed) => cols.map(c => {
-    const d = day(mask, no, c.i), cls = `c${c.we ? ' we' : ''}${d ? ' ' + d : ''}${ed ? ' ed' : ''}`;
+    const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`;
     return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${MK}</button>`
       : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${c.label}">${MK}</div>`;
   }).join('');
   const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
-  let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
+  let h = '<div class="who hd"></div>' + cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += '<div class="who hd"></div>' + cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${await icon(r.name)}${text(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me">${await icon(S.name)}<span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;

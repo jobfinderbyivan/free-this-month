@@ -1,4 +1,4 @@
-:root{--ink:#333;--mute:#b5b5b2;--wk0:#DDEDFF;--we0:#FAE4CC;--yes:#BFE5B3;--no:#F6C3BE;--cell:44px;--gap:5px}
+:root{--ink:#333;--mute:#b5b5b2;--wk0:#DDEDFF;--we:#DB7633;--yes:#BFE5B3;--no:#F6C3BE;--cell:44px;--gap:5px}
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%}
 body{overflow-x:clip;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 14px calc(28px + env(safe-area-inset-bottom));
@@ -21,8 +21,8 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .ic svg{position:absolute;inset:0;width:100%;height:100%}
 .h{display:grid;justify-items:center;gap:6px;padding-bottom:4px;font-size:13px}
 .h svg:first-child{font-size:9px;color:#808080}
+.h.we svg:first-child{color:var(--we);stroke-width:2.5}  /* SA and SU: bold and coloured; their days look like any other */
 .c{position:relative;display:grid;place-items:center;width:var(--cell);height:var(--cell);border-radius:13px;background:var(--wk0);transition:background .15s}
-.c.we{background:var(--we0)}
 .c.yes{background:var(--yes)}
 .c.no{background:var(--no)}
 .c.ed{cursor:pointer}
