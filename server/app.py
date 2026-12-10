@@ -42,7 +42,7 @@ TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
 LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60)}  # per client address, in memory only
 SPECIALS = set("0123456789-_.'&+!?@#")
 SLUG = re.compile(r"^[A-Za-z0-9]{10}$")
-PAGE = re.compile(r"^/(s/[A-Za-z0-9]{10}|palette)?$")
+PAGE = re.compile(r"^/(s/[A-Za-z0-9]{10}|palette|fonts)?$")
 R_ONE = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})$")
 R_ROWS = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows$")
 R_ROW = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows/([0-9]{1,12})$")

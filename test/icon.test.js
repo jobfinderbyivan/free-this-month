@@ -47,4 +47,6 @@ const drawn = nameText('José Max_99 Д ß', () => '#123456');
 assert.match(drawn, /^<svg class="nt"/);
 assert.ok(!/NaN|undefined/.test(drawn));
 assert.ok(drawn.includes('stroke="#123456"'));
+const { LOOKS, looked } = await import('../site/namelooks.js');
+for (const i of LOOKS.keys()) assert.ok(!/NaN|undefined/.test(looked('José Max_99 Д ß', i, () => '#123456')), 'look ' + (i + 1));
 console.log('icon + glyph tests passed');
