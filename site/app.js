@@ -4,7 +4,12 @@ import { text } from './glyphs.js';
 const app = document.getElementById('app');
 
 // Colours, new at every load: the page in one random hue, dark and dull; the days and the names bright, from across the wheel.
-const rnd = (a, b) => a + Math.random() * (b - a), H = rnd(0, 360), O = H + 180;
+// Baked in: yes is always green and no always red, so open days take a hue well clear of both.
+const rnd = (a, b) => a + Math.random() * (b - a), apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+const GREEN = 145, RED = 27;
+let O;
+do O = rnd(0, 360); while (apart(O, GREEN) < 50 || apart(O, RED) < 50);
+const H = O + 180;
 const ok = (l, c, h) => '#' + hex([l, c, h * Math.PI / 180]);  // OKLCH, hue in degrees; out-of-range colours are clipped
 const THEME = {
   bg: ok(rnd(.2, .26), rnd(.02, .045), H),    // the page
@@ -13,8 +18,8 @@ const THEME = {
   mute: ok(rnd(.62, .68), rnd(.02, .05), H),  // weekday letters, quiet icons
   ink: ok(rnd(.9, .95), rnd(.01, .03), H),    // dates, buttons, outlines
   wk0: ok(rnd(.74, .8), rnd(.12, .15), O),    // a day not answered yet
-  yes: ok(rnd(.8, .86), rnd(.15, .19), O + 70),
-  no: ok(rnd(.66, .72), rnd(.17, .21), O - 70),
+  yes: ok(.82, .19, GREEN),
+  no: ok(.66, .21, RED),
   we: ok(.8, .16, O),                         // SA and SU
 };
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
