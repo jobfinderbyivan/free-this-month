@@ -50,7 +50,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, tapped = null;
+let cols = [], timer = null, tapped = null, making = false, linked = false;
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -129,7 +129,10 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
+  // The link floats in under the schedule the first time it shows on this page; tapping it copies it.
+  const link = S.slug ? `<button class="link${linked ? '' : ' new'}" aria-label="Copy link">${text(location.host + location.pathname)}</button>` : '';
+  linked ||= !!S.slug;
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div>${link}<button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
   showName();
   sync();
@@ -161,13 +164,14 @@ function sync() {
     s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
-  go.dataset.act = S.mine ? 'share' : ready ? (S.slug ? 'save' : 'create') : '';
+  go.dataset.act = S.mine ? 'share' : ready ? (S.slug ? 'save' : making ? '' : 'create') : '';  // 'create' only if making it failed
   go.hidden = !go.dataset.act;
   go.innerHTML = svg(go.dataset.act === 'save' ? 'check' : 'share');
   go.setAttribute('aria-label', go.dataset.act);
 }
 
 function changed() {
+  if (!S.slug && !making && normalize(S.name) && (S.mask || S.no)) create();
   sync();
   if (S.mine) {
     clearTimeout(timer);
@@ -203,6 +207,16 @@ function share(url) {
   }, () => {});
 }
 
+// Tapping the link copies it; it screams COPIED TO CLIPBOARD and flashes away, then the link comes back (animationend below).
+function copy(b) {
+  navigator.clipboard?.writeText(location.href).then(() => {
+    b.classList.remove('new', 'scream');
+    b.innerHTML = text('COPIED TO CLIPBOARD');
+    void b.offsetWidth;
+    b.classList.add('scream');
+  }, () => {});
+}
+
 function slug() {
   const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let s = '';
@@ -210,21 +224,32 @@ function slug() {
   return s;
 }
 
+// A new schedule gets its link the moment it has a name and a marked day, with no tap.
+async function create() {
+  making = true;
+  const s = slug(), sent = [S.name, S.mask, S.no];
+  try {
+    const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
+    S.slug = s;
+    S.mine = { id: r.id, tok: r.tok };
+    localStorage.setItem(store(), JSON.stringify(S.mine));
+    history.replaceState(null, '', '/s/' + s);
+    render();
+    if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) changed();  // marked while it was on its way: save that too
+  } catch {
+    oops();
+  }
+  making = false;
+  sync();  // after a failure the button offers to try again
+}
+
 async function act(go) {
   const kind = go.dataset.act;
   if (kind === 'share') return share(location.href);
+  if (kind === 'create') return create();
   go.disabled = true;
   try {
-    let r;
-    if (kind === 'create') {
-      const s = slug(), req = api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
-      share(location.origin + '/s/' + s);  // inside the tap, before any await, or browsers refuse
-      r = await req;
-      S.slug = s;
-      history.replaceState(null, '', '/s/' + s);
-    } else {
-      r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no });
-    }
+    const r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no });
     S.mine = { id: r.id, tok: r.tok };
     localStorage.setItem(store(), JSON.stringify(S.mine));
     await load();
@@ -411,12 +436,20 @@ app.addEventListener('click', async e => {
     roll(b);
   } else if (b.matches('.go')) {
     act(b);
+  } else if (b.matches('.link')) {
+    copy(b);
   } else if (b.matches('.x')) {
     await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
     forget();
     [S.name, S.mask, S.no, input.value] = ['', 0, 0, ''];
     load();
   }
+});
+app.addEventListener('animationend', e => {
+  const b = e.target;
+  if (!b.matches('.link.scream')) return;
+  b.classList.remove('scream');
+  b.innerHTML = text(location.host + location.pathname);
 });
 // Others' rows refresh when you come back to the page: an event, never a timer.
 document.addEventListener('visibilitychange', () => !document.hidden && S.slug && !timer && load());

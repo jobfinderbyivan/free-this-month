@@ -5,7 +5,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 
 ## Rules
 
-- No words on screen except weekday names, day numbers, the NAME placeholder and TENTATIVE, which flashes only when a day goes back to tentative. Controls are icons; hidden `aria-label`s stay.
+- No words on screen except weekday names, day numbers, the NAME placeholder, TENTATIVE (flashes only when a day goes back to tentative), the schedule's link and COPIED TO CLIPBOARD (when the link is tapped). Controls are icons; hidden `aria-label`s stay.
 - Every visible letter is drawn in code: names by `site/namefont.js`, everything else by `site/glyphs.js`. No font file anywhere (`font-src 'none'`). A new character needs a glyph in both.
 - `site/icon.js` tables are frozen: one changed entry changes everyone's icon. `node test/icon.test.js` holds the spec vectors.
 - Standard library only (Python 3.12 in the image, 3.14 here); plain JS modules, no build step, no dependencies.
@@ -43,6 +43,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-09 | Names are letters again, in a face of their own (`site/namefont.js`): thick flat-ended slabs for straight strokes, hairlines for horizontals and curves, round letters as stadiums; each letter in its random colour. Lowercase draws as small caps, accents draw, other characters draw as a slab in a diamond | | owner, in chat ("Make the usernames letters never designed before. Completely new typography") |
 | 2026-12-09 | Greys brighter: `--mute` lightness .62-.68 to .76-.82, `--dim` .42-.48 to .54-.6, `--line` .3-.34 to .36-.4; weekday letters stroke 1.9 | | owner, in chat ("Make the grey text and UI a little bolder or brighter") |
 | 2026-12-09 | The dice is now a spin-the-wheel: eight bright wedges near the name colours and a fixed pointer; a tap spins it three turns and a bit, and the name lands when it stops (1.2 s). With no name yet it wiggles every few seconds to draw a tap; reduced motion turns both off | | owner, in chat ("Make a spin the wheel to trick people into clicking it") |
+| 2026-12-09 | A new schedule is made, and its URL set, the moment it has a name and a marked day; no tap, so creating no longer opens the share sheet (the share button stays once you're in, and offers to retry if making it failed). The link (host and path, drawn by `glyphs.js`, which gained `/` and `:`) shows under the schedule for everyone: it flashes in and hovers about for about five seconds the first time it shows on a page, then rests. Tapping it copies it, and it screams COPIED TO CLIPBOARD in green and flashes away before the link comes back | | owner, in chat ("Make the URL be generated the instant the schedule is filled out", "It will scream into the word copied to clipboard and flash away"); "username" there read as the link |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.

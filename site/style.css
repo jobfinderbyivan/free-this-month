@@ -69,6 +69,16 @@ svg.nt{display:block;flex:0 1 auto;min-width:0;overflow:visible;font-size:16px} 
 .roll.call{animation:beckon 3.2s ease-in-out infinite}  /* no name yet: a wiggle every few seconds */
 @keyframes beckon{0%,70%,100%{rotate:0deg}77%{rotate:-16deg}85%{rotate:12deg}93%{rotate:-5deg}}
 @media (prefers-reduced-motion:reduce){.roll.call{animation:none}.wheel .spin{transition:none}}
+.link{display:block;padding:10px 14px;font-size:9px;color:var(--ink);max-width:100%}
+.link svg{max-width:100%}
+.link.new{animation:flash .6s steps(1),float 1.8s ease-in-out .6s 3}  /* flashes in, hovers about for a bit, then rests */
+@keyframes flash{0%,40%,80%{opacity:0}20%,60%,100%{opacity:1}}
+@keyframes float{0%,100%{translate:0 0}25%{translate:-7px -4px}50%{translate:0 -8px}75%{translate:7px -4px}}
+.link.scream{color:var(--yes);animation:scream 1.8s ease-out forwards}
+@keyframes scream{0%{scale:.5;opacity:0}10%{scale:1.7;opacity:1;translate:-4px 0}14%{translate:4px 1px}18%{translate:-4px -1px}22%{translate:4px 0}26%{translate:-3px 1px}30%{translate:3px 0}36%{translate:0 0;scale:1.45}
+  62%{opacity:1}66%,74%{opacity:0}70%,78%{opacity:1}82%,100%{opacity:0;scale:1.45}}
+@media (prefers-reduced-motion:reduce){.link.new{animation:none}.link.scream{animation:quiet 1.4s steps(1) forwards}}
+@keyframes quiet{100%{opacity:0}}
 .go{display:grid;place-items:center;width:60px;height:60px;border-radius:50%;background:var(--ink);color:var(--bg);transition:transform .2s}
 .go[hidden]{display:none}
 .go:active{transform:scale(.94)}
