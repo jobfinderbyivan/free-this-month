@@ -1,6 +1,6 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
-import { nameText, dust } from './namefont.js';
+import { nameText, dust, wordsArt } from './namefont.js';
 
 const app = document.getElementById('app');
 
@@ -49,7 +49,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, tapped = null, making = false, linked = false, linkAt = 0;  // linkAt: when the link may first show
+let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkAt = 0, linkGone = false;  // made: on this page; linkAt: when the link may first show
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -194,33 +194,32 @@ function oops() {
   go.classList.add('err');
 }
 
-// The link shows under the schedule once you have a name: 4 s after the wheel gives you one, straight away if you came back
-// with one. The first time it shows on a page it floats in; then it stays. Tapping it copies it.
+// Under the schedule, a way to copy its link. On a schedule made on this page: the link itself, 4 s after the wheel gives you a
+// name. On one you opened: the share button, once your row is in. The first time it shows on a page it floats in; it stays
+// until it is copied, and once copied it is gone for the rest of the visit.
 function placeLink() {
-  if (app.querySelector('.link') || !S.slug || !normalize(S.name) || !linked && Date.now() < linkAt) return;
-  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${linked ? '' : ' new'}" aria-label="Copy link"></button>`);
+  if (linkGone || app.querySelector('.link') || !S.slug || !normalize(S.name) || (made ? !linked && Date.now() < linkAt : !S.mine)) return;
+  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${made ? '' : ' btn'}${linked ? '' : ' new'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
   linked = true;
   drawLink(app.querySelector('.link'));
 }
 
-// The link in the names' bubble letters, made of particles: a mouse touching it blows it up and copies it (site/namefont.js).
+// The link in the names' bubble letters, or the share button, made of particles: a mouse touching it, a tap or a click blows it up,
+// twirling, into Copied to Clipboard and copies the link (site/namefont.js).
 const copyLink = () => navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
+const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
+const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
+  g.fillStyle = THEME.ink;
+  g.beginPath(); g.arc(30, 30, 30, 0, 2 * Math.PI); g.fill();
+  g.translate(18, 18);
+  g.globalCompositeOperation = 'destination-out';
+  g.lineWidth = 2.2; g.stroke(new Path2D(SHARE));
+}, true];
 function drawLink(b) {
   b.innerHTML = '<canvas aria-hidden="true"></canvas>';
-  dust(b.firstChild, location.host + location.pathname, 'Copied to Clipboard', 11, app.clientWidth - 40, copyLink,
-    matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
-
-// Tapping the link copies it; it screams COPIED TO CLIPBOARD and flashes away, then the link comes back (animationend below).
-function copy(b) {
-  if (b.querySelector('canvas.busy')) return;  // a mouse already set it off
-  copyLink().then(ok => {
-    if (!ok) return;
-    b.classList.remove('new', 'scream');
-    b.innerHTML = text('COPIED TO CLIPBOARD');
-    void b.offsetWidth;
-    b.classList.add('scream');
-  });
+  const fit = app.clientWidth - 40, form = made ? wordsArt(location.host + location.pathname, 11, fit) : shareArt();
+  b.blow = dust(b.firstChild, form, wordsArt('Copied to Clipboard', 11, fit), copyLink,
+    matchMedia('(prefers-reduced-motion: reduce)').matches, () => { linkGone = true; b.remove(); });
 }
 
 function slug() {
@@ -237,6 +236,7 @@ async function create() {
   try {
     const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
     S.slug = s;
+    made = true;
     S.mine = { id: r.id, tok: r.tok };
     localStorage.setItem(store(), JSON.stringify(S.mine));
     history.replaceState(null, '', '/s/' + s);
@@ -444,19 +444,13 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.link')) {
-    copy(b);
+    b.blow?.(e.clientX, e.clientY);  // inside the click, so every browser lets it copy
   } else if (b.matches('.x')) {
     await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
     forget();
     [S.name, S.mask, S.no, input.value] = ['', 0, 0, ''];
     load();
   }
-});
-app.addEventListener('animationend', e => {
-  const b = e.target;
-  if (!b.matches('.link.scream')) return;
-  b.classList.remove('scream');
-  drawLink(b);
 });
 // Others' rows refresh when you come back to the page: an event, never a timer.
 document.addEventListener('visibilitychange', () => !document.hidden && S.slug && !timer && load());
