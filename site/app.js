@@ -1,6 +1,6 @@
 import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
 import { text } from './glyphs.js';
-import { nameText } from './namefont.js';
+import { nameText, dust } from './namefont.js';
 
 const app = document.getElementById('app');
 
@@ -129,10 +129,11 @@ async function render() {
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
   // The link floats in under the schedule the first time it shows on this page; tapping it copies it.
-  const link = S.slug ? `<button class="link${linked ? '' : ' new'}" aria-label="Copy link">${text(location.host + location.pathname)}</button>` : '';
+  const link = S.slug ? `<button class="link${linked ? '' : ' new'}" aria-label="Copy link"></button>` : '';
   linked ||= !!S.slug;
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div>${link}<button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
+  if (S.slug) drawLink(app.querySelector('.link'));
   showName();
   sync();
 }
@@ -194,6 +195,12 @@ function oops() {
   go.classList.remove('err');
   void go.offsetWidth;
   go.classList.add('err');
+}
+
+// The link in the names' bubble letters, made of particles that only a mouse can push about.
+function drawLink(b) {
+  b.innerHTML = '<canvas aria-hidden="true"></canvas>';
+  dust(b.firstChild, location.host + location.pathname, letterColour, 11, app.clientWidth - 40, matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 // Tapping the link copies it; it screams COPIED TO CLIPBOARD and flashes away, then the link comes back (animationend below).
@@ -437,7 +444,7 @@ app.addEventListener('animationend', e => {
   const b = e.target;
   if (!b.matches('.link.scream')) return;
   b.classList.remove('scream');
-  b.innerHTML = text(location.host + location.pathname);
+  drawLink(b);
 });
 // Others' rows refresh when you come back to the page: an event, never a timer.
 document.addEventListener('visibilitychange', () => !document.hidden && S.slug && !timer && load());
