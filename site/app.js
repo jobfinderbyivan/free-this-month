@@ -245,6 +245,8 @@ function lightFuse() {
   app.insertAdjacentHTML('beforeend', `<span class="tt fl" aria-hidden="true">${text(FUSE_SAY[FUSES.indexOf(f)])}</span>`);
   const t = app.lastChild;
   t.addEventListener('animationend', () => t.remove());
+  // 59 seconds ticks to 58 with the real countdown, a second after the tap, before it goes (a longer flash for that one)
+  if (f === 59) t.style.animationDuration = '1.9s', setTimeout(() => t.innerHTML = text('Schedule auto deletes in 58 seconds'), 1000);
   fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).catch(() => load());  // one at a time, so the last tap wins
 }
 

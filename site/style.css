@@ -82,8 +82,8 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .tt{position:absolute;left:50%;bottom:calc(100% + 6px);z-index:1;padding:6px 8px;border-radius:8px;background:var(--ink);color:var(--bg);
   font-size:8px;pointer-events:none;transform:translateX(-50%);animation:tt 1.2s ease-out forwards}
 @keyframes tt{0%{opacity:0;transform:translate(-50%,4px)}15%,60%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
-/* The candle's flash: under its foot, its right edge on the squares', held long enough to read */
-.tt.fl{top:68px;bottom:auto;left:auto;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:6;white-space:nowrap;transform:none;animation:fl 2.6s ease-out forwards}
+/* The candle's flash: under its foot, its right edge on the squares', quick */
+.tt.fl{top:68px;bottom:auto;left:auto;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:6;white-space:nowrap;transform:none;animation:fl 1.3s ease-out forwards}
 @media (max-width:819px){.tt.fl{right:calc(50% - min(100%, 400px) / 2)}}
 @keyframes fl{0%{opacity:0;transform:translateY(-4px)}8%,78%{opacity:1;transform:none}100%{opacity:0}}
 .s{position:relative;height:18px;border-radius:9px;background:var(--line);overflow:hidden}
