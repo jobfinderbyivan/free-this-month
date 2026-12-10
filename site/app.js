@@ -49,7 +49,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, tapped = null, making = false, linked = false;
+let cols = [], timer = null, tapped = null, making = false, linked = false, linkAt = 0;  // linkAt: when the link may first show
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -128,12 +128,8 @@ async function render() {
   for (const r of S.rows) h += `<div class="who" role="heading" aria-level="2" aria-label="${esc(r.name)}">${colours(r.name)}</div>` + cells(r.mask, r.no || 0, false);
   h += `<div class="who me"><span class="slot"></span>${S.mine ? `<button class="x" aria-label="Remove">${svg('x')}</button>` : ''}</div>`;
   h += cells(S.mask, S.no, true);
-  // The link floats in under the schedule the first time it shows on this page; tapping it copies it.
-  const link = S.slug ? `<button class="link${linked ? '' : ' new'}" aria-label="Copy link"></button>` : '';
-  linked ||= !!S.slug;
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div>${link}<button class="go" hidden></button>`;
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="dots" style="width:${S.days / 7 * 40}px"></div><button class="go" hidden></button>`;
   app.querySelector('.slot').replaceWith(nameEl);
-  if (S.slug) drawLink(app.querySelector('.link'));
   showName();
   sync();
 }
@@ -168,6 +164,7 @@ function sync() {
   go.hidden = !go.dataset.act;
   go.innerHTML = svg('check');
   go.setAttribute('aria-label', go.dataset.act);
+  placeLink();
 }
 
 function changed() {
@@ -197,11 +194,20 @@ function oops() {
   go.classList.add('err');
 }
 
+// The link shows under the schedule once you have a name: 4 s after the wheel gives you one, straight away if you came back
+// with one. The first time it shows on a page it floats in; then it stays. Tapping it copies it.
+function placeLink() {
+  if (app.querySelector('.link') || !S.slug || !normalize(S.name) || !linked && Date.now() < linkAt) return;
+  app.querySelector('.dots').insertAdjacentHTML('afterend', `<button class="link${linked ? '' : ' new'}" aria-label="Copy link"></button>`);
+  linked = true;
+  drawLink(app.querySelector('.link'));
+}
+
 // The link in the names' bubble letters, made of particles: a mouse touching it blows it up and copies it (site/namefont.js).
 const copyLink = () => navigator.clipboard ? navigator.clipboard.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
 function drawLink(b) {
   b.innerHTML = '<canvas aria-hidden="true"></canvas>';
-  dust(b.firstChild, location.host + location.pathname, 'Copied to Clipboard', letterColour, 11, app.clientWidth - 40, copyLink,
+  dust(b.firstChild, location.host + location.pathname, 'Copied to Clipboard', 11, app.clientWidth - 40, copyLink,
     matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
@@ -276,6 +282,8 @@ function roll(b) {
     spinning = 0;
     const free = NAMES.filter(n => n !== S.name && !S.rows.some(r => r.name === n)), pool = free.length ? free : NAMES;
     S.name = input.value = pool[Math.random() * pool.length | 0];
+    linkAt = Date.now() + 4000;
+    setTimeout(placeLink, 4000);  // one-shot: the link's entrance, 4 s after the name
     showName();
     changed();
   }, still ? 0 : 1200);
