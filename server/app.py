@@ -36,7 +36,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 MAX_BODY = 4096
 MAX_CONNS = 100
 MAX_SCHEDULES = 200000
-MAX_PEOPLE = 100         # rows per schedule
+MAX_PEOPLE = 121         # rows per schedule: one for each of the wheel's names (NAMES in site/app.js)
 MAX_NAME = 24            # non-space characters, as site/icon.js counts them
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
 LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60)}  # per client address, in memory only

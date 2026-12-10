@@ -293,23 +293,25 @@ const NAMES = ['Max', 'Tom', 'Sam', 'Ben', 'Leo', 'Ava', 'Mia', 'Zoe', 'Eve', 'A
   'Sol', 'Tai', 'Vic', 'Abi', 'Ama', 'Aya', 'Bev', 'Cam', 'Deb', 'Dot', 'Eva', 'Flo', 'Gil', 'Ike', 'Jan', 'Kat',
   'Nan', 'Reg', 'Sia', 'Tam', 'Una', 'Zia', 'Ola', 'Oli', 'Teo', 'Ugo', 'Ivo'];
 // Each wedge holds the free name whose colour (its letters' average, in OKLab) is nearest the wedge's: nearest pairs first,
-// no name twice, so the eight names are the eight nearest the eight colours.
+// no name twice, so the eight names are the eight nearest the eight colours. With fewer than eight free, wedges share them;
+// with none (everyone's here), any name, since no one else can join.
 const lab = ([l, c, h]) => [l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)];
 function wheelNames() {
   const free = NAMES.filter(n => !S.rows.some(r => r.name === n)), pairs = [], out = [], used = new Set();
-  for (const n of free.length >= 8 ? free : NAMES) {
+  for (const n of free.length ? free : NAMES) {
     const ls = [...n].map(ch => lab(letterLch(ch))), m = [0, 1, 2].map(k => ls.reduce((s, v) => s + v[k], 0) / ls.length);
     WEDGE.forEach((w, i) => { const v = lab(w); pairs.push([Math.hypot(v[0] - m[0], v[1] - m[1], v[2] - m[2]), i, n]); });
   }
   pairs.sort((a, b) => a[0] - b[0]);
   for (const [, i, n] of pairs) if (!out[i] && !used.has(n)) { out[i] = n; used.add(n); }
+  for (const [, i, n] of pairs) out[i] ??= n;
   return out;
 }
 // The wheel is heavy. One tap turns it gently one wedge on (a spring, a touch under critical damping). A second tap within
 // 350 ms throws it: friction and drag, dw/dt = -(MU + DRAG w), slow it, and below 120 deg/s the spring eases it onto the next
 // wedge ahead. The name follows the wedge under the pointer as it turns, and is kept when the wheel comes to rest. Frames run
 // only while it moves.
-const STEP = 45, K = 55, C = 13, MU = 140, DRAG = .55, THROW = 1000;
+const STEP = 45, K = 55, C = 13, MU = 260, DRAG = 1, THROW = 1000;
 let th = -22.5, om = 0, goal = th, mode = 'rest', lastTap = 0, t0 = 0, names = [], before = '';  // th: degrees clockwise
 const under = () => ((Math.floor(-th / STEP) % 8) + 8) % 8;  // the wedge under the pointer
 function turned() {

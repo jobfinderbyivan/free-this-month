@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import re
 import random
 import sqlite3
 import string
@@ -9,6 +10,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 os.environ["FREE_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 import app  # noqa: E402
@@ -126,6 +128,11 @@ class Api(unittest.TestCase):
         finally:
             app.MAX_PEOPLE = old
         self.assertEqual(self.json("POST", rows, {"name": "D", "mask": 1}, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+
+    def test_one_row_per_wheel_name(self):
+        js = (Path(__file__).parent.parent / "site" / "app.js").read_text(encoding="utf-8")
+        names = re.findall(r"'([^']+)'", re.search(r"const NAMES = \[(.*?)\];", js, re.S)[1])
+        self.assertEqual(len(set(names)), app.MAX_PEOPLE)
 
     def test_rate_limit(self):
         n, per = app.LIMITS["create"]
