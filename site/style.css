@@ -104,8 +104,8 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .wheel .spin path{stroke:var(--bg);stroke-width:.6}
 .wheel circle{fill:var(--bg)}
 .wheel .ptr{fill:var(--ink)}
-.roll.call{animation:beckon 3.2s ease-in-out infinite}  /* no name yet: a wiggle every few seconds */
-@keyframes beckon{0%,70%,100%{rotate:0deg}77%{rotate:-16deg}85%{rotate:12deg}93%{rotate:-5deg}}
+.roll.call{animation:beckon 20s ease-in-out 2.2s infinite}  /* no name yet: a wiggle 2 s in, then every 20 s */
+@keyframes beckon{0%,4.8%,100%{rotate:0deg}1.12%{rotate:-16deg}2.4%{rotate:12deg}3.68%{rotate:-5deg}}  /* the same 0.96 s wiggle */
 @media (prefers-reduced-motion:reduce){.roll.call{animation:none}}
 .link{display:block;padding:12px 14px;font-size:11px;color:var(--ink);max-width:100%;position:relative;z-index:3}  /* above the grid, for the blast */
 .link svg{max-width:100%}
