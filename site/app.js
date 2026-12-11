@@ -130,16 +130,17 @@ for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => 
 input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
 
 // The schedule's title: its maker taps the pen and types, the keyboard on a hidden input and a rounded underscore blinking
-// where the next letter goes. Top left, centred on the wheel's line: the pen, the title beside it (for everyone), and under
-// the title, for the maker, a toggle that makes it the schedule's link (its name-address), if no other schedule has it;
-// the link follows the title as it changes.
+// where the next letter goes. Top left, centred on the wheel's line: the pen and under it a toggle (the maker's), and the
+// title beside them (for everyone). The toggle makes the title the schedule's link (its name-address), if no other schedule
+// has it; the link follows the title as it changes.
 const tinput = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="40" autocomplete="off" '
   + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Title">' }).content.firstChild;
 const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
   + '<path class="vane" d="M32 11C22 12 16 18.5 14.5 27l-.8 4.5 3.8-2C27 26.5 31 20 32 11Z"/><path class="shaft" d="M11.5 33L21.5 22"/>'
   + '<path class="vein" d="M30 13.5L18 27.5"/></svg>';
-const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1'
-  + 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg><span class="sw"><i></i></span>';
+const LINK = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path transform="translate(7 7) scale(1.25)" d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1'
+  + 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>';
 const isMaker = () => !!S.slug && !!S.mine && S.mine.id === S.maker;
 const addr = t => t.normalize('NFKD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, '-').replace(/[^A-Za-z0-9-]/g, '')
   .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -147,10 +148,10 @@ function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
   const on = document.activeElement === tinput;
-  el.innerHTML = '<div class="tr">' + (isMaker() ? `<button class="pen" aria-label="Title">${PEN}</button>` : '')
+  el.innerHTML = (isMaker() ? `<div class="tools"><button class="pen" aria-label="Title">${PEN}</button><button class="alias`
+    + `${S.alias ? ' on' : ''}${S.title.trim() ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button></div>` : '')
     + (S.title || on ? `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
-    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '') + '</div>'
-    + (isMaker() && S.title.trim() ? `<button class="alias${S.alias ? ' on' : ''}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>` : '');
+    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '');
 }
 const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
 let titleT = 0;
