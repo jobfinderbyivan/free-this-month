@@ -54,7 +54,7 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .mk{width:46%;height:46%;fill:none;stroke:var(--bg);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
 /* A mark flashes as its day is tapped to it: it fades up, growing from 55%, holds a moment, and fades away; the colour stays */
 .mk path{opacity:0;transform-box:fill-box;transform-origin:center}
-.pop.yes .ck,.pop.no .xk{animation:pop 1.2s ease-out}
+.pop.yes .ck,.pop.no .xk{animation:pop 1.44s ease-out}
 @keyframes pop{0%{opacity:0;transform:scale(.55)}25%{opacity:.85;transform:none}55%{opacity:.85}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.pop.yes .ck,.pop.no .xk{animation-name:fade}}
 @keyframes fade{0%,100%{opacity:0}25%,55%{opacity:.85}}
