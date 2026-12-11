@@ -112,7 +112,7 @@ main.boom :is(.c,.h,.td,.tb,.fuse,.anew,.dots,.link){animation:rattle .09s linea
 .anew{grid-column:3;justify-self:end;display:grid;place-items:center end;width:32px;height:32px;color:var(--wk0)}
 .anew svg{width:22px;height:22px}
 .anew rect{fill:currentColor}
-.anew path{fill:none;stroke:var(--bg);stroke-width:5.5;stroke-linecap:round}  /* a square like the days, a plus cut out of it */
+.anew path{fill:none;stroke:var(--bg);stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}  /* a square like the days, two cycling arrows cut out of it */
 .dots{display:flex;min-height:40px}  /* the same height with or without dots, so nothing below jumps */
 .dots button{display:grid;place-items:center;width:40px;height:40px}
 .dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--dim)}

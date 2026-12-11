@@ -184,7 +184,7 @@ async function render() {
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
     + `<button class="anew" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
-    + '<path d="M22 13V31M13 22H31"/></svg></button></div><button class="go" hidden></button>`
+    + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg></button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
   app.append(input);
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
