@@ -51,10 +51,11 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .c.ed{cursor:pointer}
 .lt path{stroke:var(--bg)!important}  /* the letters are cut out of the fill: the page shows through */
 .c:has(.tt){z-index:2}  /* the TENTATIVE label sits over the row above, names included */
-.mk{width:46%;height:46%;fill:none;stroke:var(--bg);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;transform:scale(.6);transition:transform .15s}
-.mk path{opacity:0;transition:opacity .15s}
-.yes .mk,.no .mk{transform:none}
-.yes .ck,.no .xk{opacity:.85}
+.mk{width:46%;height:46%;fill:none;stroke:var(--bg);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+/* Each mark eases in as its day is tapped to it and out as it leaves: the + shrinks away as the x grows in */
+.mk path{opacity:0;transform:scale(.55);transform-box:fill-box;transform-origin:center;transition:opacity .4s ease-out,transform .4s cubic-bezier(.3,1.3,.5,1)}
+.yes .ck,.no .xk{opacity:.85;transform:none}
+@media (prefers-reduced-motion:reduce){.mk path{transform:none;transition:opacity .3s}}
 main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the wheel gives a name */
 .lt{position:relative;display:grid;place-items:center;font-size:12px;pointer-events:none}  /* a letter of the row's name */
 .lt.n2{font-size:10px}
