@@ -75,12 +75,18 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 @media (max-width:819px){.tt.fl{right:calc(50% - min(100%, 400px) / 2)}}
 /* Top left, from the squares' corner to the wheel, centred on the wheel's line: the maker's pen and, under it, the toggle that
    makes the title the link, both filled squares like the days; the title beside them. A title too long for the corner draws smaller */
-.ttl{position:absolute;top:0;height:64px;left:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));right:calc(50% + 40px);z-index:5;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);white-space:nowrap}
+.ttl{position:absolute;top:0;height:64px;left:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));right:calc(50% + 40px);z-index:5;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);white-space:nowrap;user-select:none;-webkit-touch-callout:none}
+.ttl>*{transform-origin:left center}
+.ttl>.tout{animation:tout .15s ease-in forwards;pointer-events:none}  /* shrinks into the corner */
+.ttl>.tin{animation:tin .2s ease-out}  /* grows out of it */
+@keyframes tout{to{opacity:0;transform:scale(.2)}}
+@keyframes tin{from{opacity:0;transform:scale(.2)}}
 @media (max-width:819px){.ttl{left:calc(50% - min(100%, 400px) / 2)}}
-.ttl .tools{flex:none;display:flex;flex-direction:column}
-:is(.pen,.alias){display:grid;place-items:center start;width:26px;height:28px;color:var(--wk0)}
-:is(.pen,.alias) svg{width:22px;height:22px}
-:is(.pen,.alias) rect{fill:currentColor}
+:is(.pen,.alias,.tdel){flex:none;display:grid;place-items:center start;width:26px;height:32px;color:var(--wk0)}
+:is(.pen,.alias,.tdel) svg{width:22px;height:22px}
+:is(.pen,.alias,.tdel) rect{fill:currentColor}
+.tdel{color:var(--no)}  /* delete the title: red, like a no day, an x cut out */
+.tdel path{fill:none;stroke:var(--bg);stroke-width:3.6;stroke-linecap:round}
 .alias path{fill:none;stroke:var(--bg);stroke-width:2.6;stroke-linecap:round}  /* a link cut out */
 .alias.on{color:var(--yes)}  /* on: green, like a yes day */
 .alias.none{opacity:.45}  /* no title yet to make a link of */

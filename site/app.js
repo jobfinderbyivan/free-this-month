@@ -129,10 +129,13 @@ input.addEventListener('keyup', () => input.selectionStart === input.selectionEn
 for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => showName());
 input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
 
-// The schedule's title: its maker taps the pen and types, the keyboard on a hidden input and a rounded underscore blinking
-// where the next letter goes. Top left, centred on the wheel's line: the pen and under it a toggle (the maker's), and the
-// title beside them (for everyone). The toggle makes the title the schedule's link (its name-address), if no other schedule
-// has it; the link follows the title as it changes.
+// The schedule's title, top left, centred on the wheel's line. The icons hide in the title and the title hides in the quill:
+// a tap on the title tucks it into the quill, a tap on the quill brings it back out. For the maker: with no title the quill
+// alone, a tap to write one (the keyboard on a hidden input, a rounded underscore blinking where the next letter goes); the
+// first letter hides the quill, and while writing the link toggle shows beside the title. Holding the title, or the quill
+// it's tucked in, brings the icons out: the quill (write), the link toggle and delete (the title goes, the quill comes back).
+// A tap elsewhere or Escape puts them away. The toggle makes the title the schedule's link (its name-address), if no other
+// schedule has it; the link follows the title as it changes.
 const tinput = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="40" autocomplete="off" '
   + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Title">' }).content.firstChild;
 const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
@@ -141,18 +144,47 @@ const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width
 const LINK = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
   + '<path transform="translate(7 7) scale(1.25)" d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1'
   + 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>';
+const DEL = '<button class="tdel" aria-label="Delete title"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path d="M15.5 15.5l13 13M28.5 15.5l-13 13"/></svg></button>';
+let tmode = 'title', tback = 'title', tnext = '', swapT = 0;  // what the corner shows: the title, the title tucked in the quill, or the icons
 const isMaker = () => !!S.slug && !!S.mine && S.mine.id === S.maker;
 const addr = t => t.normalize('NFKD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, '-').replace(/[^A-Za-z0-9-]/g, '')
   .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
-  const on = document.activeElement === tinput;
-  el.innerHTML = (isMaker() ? `<div class="tools"><button class="pen" aria-label="Title">${PEN}</button><button class="alias`
-    + `${S.alias ? ' on' : ''}${S.title.trim() ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button></div>` : '')
-    + (S.title || on ? `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
-    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '');
+  const on = document.activeElement === tinput, m = isMaker(), has = !!S.title.trim();
+  const pen = `<button class="pen" aria-label="Title">${PEN}</button>`;
+  const link = `<button class="alias${S.alias ? ' on' : ''}${has ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>`;
+  const tx = `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
+    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>`;
+  el.innerHTML = on ? (S.title ? '' : pen) + tx + (m ? link : '')  // writing: the quill goes with the first letter
+    : !has ? (m ? pen : '')
+    : tmode === 'opts' && m ? pen + link + DEL
+    : tmode === 'tuck' ? pen
+    : tx;
 }
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function swap(next) {  // what the corner shows shrinks into it, then the other grows out of it
+  const el = app.querySelector('.ttl');
+  if (!el || tnext === next || (!tnext && tmode === next)) return;
+  tnext = next;
+  clearTimeout(swapT);
+  const go = () => {
+    [tmode, tnext] = [next, ''];
+    showTitle();
+    if (!still()) for (const c of el.children) c.classList.add('tin');
+  };
+  if (still() || !el.children.length) return go();
+  for (const c of el.children) c.classList.add('tout');
+  swapT = setTimeout(go, 150);
+}
+function titleOpts() {
+  if (tmode === 'opts' || tnext === 'opts') return;
+  tback = tmode === 'tuck' ? 'tuck' : 'title';  // where the icons go back to
+  swap('opts');
+}
+let titleHold = 0, titleHeld = false;
 const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
 let titleT = 0;
 tinput.addEventListener('input', () => {
@@ -369,12 +401,16 @@ async function blowUp(fc) {
 app.addEventListener('pointerdown', e => {
   if (!e.target.closest('.boom-menu')) closeBoom();
   if (document.activeElement === tinput && !e.target.closest('.pen, .ttl')) tinput.blur();
+  if ((tmode === 'opts' || tnext === 'opts') && !e.target.closest('.ttl')) swap(tback);  // the icons go back into the title
+  titleHeld = false;
+  if (!e.button && isMaker() && S.title.trim() && document.activeElement !== tinput && e.target.closest('.ttl .tx, .ttl .pen'))
+    titleHold = setTimeout(() => { titleHeld = true; navigator.vibrate?.(12); titleOpts(); }, 450);
   if (e.button || !e.target.closest('button.fuse')) return;
   fuseDown = true;
   fuseHeld = false;
   fuseHold = setTimeout(() => { fuseHeld = true; navigator.vibrate?.(12); openBoom(); }, 450);
 });
-for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { fuseDown = false; clearTimeout(fuseHold); });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { fuseDown = false; clearTimeout(fuseHold); clearTimeout(titleHold); });
 
 function lightFuse() {
   const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length], tok = S.mine.tok;
@@ -716,7 +752,12 @@ function setWeek(w) {
 // A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
 app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's menu; on the candle it opens the firecracker
-  if (e.target.closest('.c, .roll')) e.preventDefault();
+  if (e.target.closest('.c, .roll, .ttl')) e.preventDefault();
+  if (e.target.closest('.ttl .tx, .ttl .pen') && isMaker() && S.title.trim() && document.activeElement !== tinput) {
+    clearTimeout(titleHold);
+    titleHeld = true;
+    return titleOpts();
+  }
   if (!e.target.closest('button.fuse')) return;
   e.preventDefault();
   if (fuseDown) fuseHeld = true;
@@ -792,8 +833,13 @@ app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
 addEventListener('keydown', e => {
   tapped = null;
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input && e.target !== tinput) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
-  if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click();
+  if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click(), tmode === 'opts' && swap(tback);
   wheelSkip = false;  // a key's click on the wheel is always a tap
+});
+app.addEventListener('click', e => {  // a tap on the title tucks it into the quill
+  if (!e.target.closest('.ttl .tx') || document.activeElement === tinput) return;
+  if (titleHeld) titleHeld = false;
+  else swap('tuck');
 });
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -815,10 +861,21 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.shut')) {
     b.parentNode.remove();
     app.querySelector('.kept')?.focus({ preventScroll: true });
-  } else if (b.matches('.pen')) {  // inside the tap, so a phone opens its keyboard
-    tinput.focus({ preventScroll: true });
-    tinput.setSelectionRange(1e3, 1e3);
-    showTitle();  // a window without focus gets no focus event
+  } else if (b.matches('.pen')) {
+    if (titleHeld) titleHeld = false;  // the hold brought the icons out; the lift is not a tap
+    else if (tmode === 'tuck' && S.title.trim()) swap('title');  // the title comes back out of the quill
+    else {  // write: inside the tap, so a phone opens its keyboard
+      clearTimeout(swapT);
+      [tmode, tnext] = ['title', ''];
+      tinput.focus({ preventScroll: true });
+      tinput.setSelectionRange(1e3, 1e3);
+      showTitle();  // a window without focus gets no focus event
+    }
+  } else if (b.matches('.tdel')) {  // the title goes, and the quill is back
+    [S.title, tinput.value, tmode] = ['', '', 'title'];
+    showTitle();
+    clearTimeout(titleT);
+    saveTitle();
   } else if (b.matches('.alias')) {
     setAlias(!S.alias);
   } else if (b.matches('.cracker')) {
