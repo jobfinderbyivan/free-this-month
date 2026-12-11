@@ -54,9 +54,9 @@ const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k
 const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
   + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 4.8 4.4"><path d="M0 0h4.8L2.4 4.4z"/></svg></span>';
 const UP = '<svg viewBox="0 0 4.8 4.4" aria-hidden="true"><path d="M0 4.4h4.8L2.4 0z"/></svg>';  // the wheel's pointer, turned up
-// A square is filled with the day's colour, a name's letters cut out of it. Its + (yes) or x (no) shows only on a new schedule
-// before the wheel gives a name; after that, colour alone.
-const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M12 6v12M6 12h12"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
+// A square is filled with the day's colour, a name's letters cut out of it. Its tick (yes) or x (no) flashes as it is tapped, only on
+// a new schedule before the wheel gives a name; after that, colour alone.
+const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M6 12.5l4 4 8-9"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 // A row's name sits in its first squares, a letter in each (a name over seven letters shares them), over the days' colours,
 // all in one colour, one of the wheel's: names are ranked by the hue of their letters' average colour (in OKLab) against all
 // the wheel's names, and each eighth goes to a wedge in hue order, so every wedge has its names and a name from the wheel wears
@@ -455,6 +455,7 @@ function step(c) {
   c.classList.toggle('yes', to === 'yes');
   c.classList.toggle('no', to === 'no');
   c.setAttribute('aria-pressed', ARIA[to]);
+  c.classList.remove('pop'), c.offsetWidth, c.classList.add('pop');  // restarts the mark's flash (the reflow between counts)
   if (!to) flash(c);
   navigator.vibrate?.(8);
   changed();
