@@ -81,7 +81,8 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .spark{transform-box:fill-box;transform-origin:center;animation:sparkle .3s steps(2) infinite}
 @keyframes sparkle{50%{transform:scale(.65) rotate(45deg);opacity:.75}}
 .sure{padding:8px 10px;border-radius:8px;background:var(--no);color:var(--bg);font-size:10px}
-button.fuse{-webkit-touch-callout:none;user-select:none}
+button.fuse,.roll{-webkit-touch-callout:none;user-select:none}
+.roll{touch-action:none}  /* a held wheel stays held: the page doesn't take the touch for a scroll */
 /* It goes off: a flash where the firecracker was, the page quakes, everything rattles and its colours drain away */
 .blast{position:absolute;z-index:8;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle,#fff 0,#fff3b0 25%,#ffb02e 45%,#e5484d 60%,transparent 72%);animation:blast .7s ease-out forwards}

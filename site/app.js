@@ -460,8 +460,8 @@ function landed() {
   setTimeout(placeLink, 4000);  // one-shot: the link's entrance, 4 s after the name
   changed();
 }
-function roll() {
-  const now = performance.now(), dbl = now - lastTap < 350;
+function roll(power = 0) {  // power: a throw from a long hold, in double taps' worth
+  const now = performance.now(), dbl = power > 0 || now - lastTap < 350;
   lastTap = dbl ? 0 : now;
   if (mode === 'rest') { names = wheelNames(); before = S.name; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {  // no motion: it jumps, one wedge or a throw's worth
@@ -469,7 +469,7 @@ function roll() {
     turned();
     return landed();
   }
-  if (dbl) { mode = 'free'; om += THROW; }
+  if (dbl) { mode = 'free'; om += THROW * (power || 1); }
   else if (mode !== 'free') { goal = (mode === 'settle' ? goal : th) + STEP; mode = 'settle'; }
   if (!t0) requestAnimationFrame(n => { t0 = n; requestAnimationFrame(frame); });
 }
@@ -490,6 +490,39 @@ function frame(now) {
   t0 = 0;
   landed();
 }
+
+// Holding the wheel winds it: it wiggles back and forth a little, more the longer it's held. Let go after a long hold (600 ms) and
+// it is thrown, harder the longer the hold (up to three double taps' worth); a shorter press is a tap as before. Dragged off it,
+// the wiggle stops and nothing changes.
+const LONG = 600;
+let hold = null, wheelSkip = false;
+app.addEventListener('pointerdown', e => {
+  wheelSkip = false;
+  if (e.button || mode !== 'rest' || !e.target.closest('.roll')) return;
+  hold = { t: performance.now(), id: e.pointerId };
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(wiggle);
+});
+function wiggle(now) {
+  if (!hold) return;
+  const t = Math.max(0, now - hold.t) / 1000;
+  app.querySelector('.wheel .spin').style.rotate = th + Math.min(9, 3 + 4 * t) * Math.sin(t * 6 * Math.PI) + 'deg';
+  requestAnimationFrame(wiggle);
+}
+function unwind(e, letGo) {  // a hold ends: let go (a tap, or a throw after a long hold) or dragged off (nothing)
+  if (!hold || e.pointerId !== hold.id) return;
+  const held = performance.now() - hold.t;
+  hold = null;
+  app.querySelector('.wheel .spin').style.rotate = th + 'deg';
+  if (!letGo || held >= LONG) wheelSkip = true;  // the click that may follow is not a tap
+  if (letGo && held >= LONG) roll(Math.min(3, 1 + (held - LONG) / 800));
+}
+addEventListener('pointerup', e => unwind(e, true));
+addEventListener('pointercancel', e => unwind(e, false));
+addEventListener('pointermove', e => {
+  if (!hold || e.pointerId !== hold.id) return;
+  const r = app.querySelector('.roll').getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) unwind(e, false);
+});
 
 // Move one of my days a step round: tentative -> yes -> no -> tentative.
 function step(c) {
@@ -580,7 +613,7 @@ function setWeek(w) {
 // A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
 app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's menu; on the candle it opens the firecracker
-  if (e.target.closest('.c')) e.preventDefault();
+  if (e.target.closest('.c, .roll')) e.preventDefault();
   if (!e.target.closest('button.fuse')) return;
   e.preventDefault();
   if (fuseDown) fuseHeld = true;
@@ -657,6 +690,7 @@ addEventListener('keydown', e => {
   tapped = null;
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
   if (e.key === 'Escape') closeBoom();
+  wheelSkip = false;  // a key's click on the wheel is always a tap
 });
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -668,7 +702,8 @@ app.addEventListener('click', async e => {
   } else if (b.dataset.week) {
     setWeek(+b.dataset.week);
   } else if (b.matches('.roll')) {
-    roll();
+    if (wheelSkip) wheelSkip = false;
+    else roll();
   } else if (b.matches('.fuse')) {
     if (fuseHeld) fuseHeld = false;  // the hold opened the firecracker; the lift is not a tap
     else lightFuse();
