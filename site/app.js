@@ -129,9 +129,10 @@ input.addEventListener('keyup', () => input.selectionStart === input.selectionEn
 for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => showName());
 input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
 
-// The schedule's title: its maker taps the pen (top left) and types, the keyboard on a hidden input and a rounded underscore
-// blinking where the next letter goes. Above the wheel, for everyone. Beside it, for the maker, a toggle that makes the title
-// the schedule's link (its name-address), if no other schedule has it; the link follows the title as it changes.
+// The schedule's title: its maker taps the pen and types, the keyboard on a hidden input and a rounded underscore blinking
+// where the next letter goes. Top left, centred on the wheel's line: the pen, the title beside it (for everyone), and under
+// the title, for the maker, a toggle that makes it the schedule's link (its name-address), if no other schedule has it;
+// the link follows the title as it changes.
 const tinput = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="40" autocomplete="off" '
   + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Title">' }).content.firstChild;
 const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
@@ -146,8 +147,9 @@ function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
   const on = document.activeElement === tinput;
-  el.innerHTML = (S.title || on ? `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
-    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '')
+  el.innerHTML = '<div class="tr">' + (isMaker() ? `<button class="pen" aria-label="Title">${PEN}</button>` : '')
+    + (S.title || on ? `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
+    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '') + '</div>'
     + (isMaker() && S.title.trim() ? `<button class="alias${S.alias ? ' on' : ''}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>` : '');
 }
 const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
@@ -281,7 +283,7 @@ async function render() {
     + `<button class="anew" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
     + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg></button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
-    + '<div class="ttl"></div>' + (isMaker() ? `<button class="pen" aria-label="Title">${PEN}</button>` : '');
+    + '<div class="ttl"></div>';
   app.append(input, tinput);
   showTitle();
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
