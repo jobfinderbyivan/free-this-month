@@ -54,14 +54,8 @@ const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k
 const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
   + '<circle cx="7" cy="5.3" r="1.8"/></svg><svg viewBox="0 0 4.8 4.4"><path d="M0 0h4.8L2.4 4.4z"/></svg></span>';
 const UP = '<svg viewBox="0 0 4.8 4.4" aria-hidden="true"><path d="M0 4.4h4.8L2.4 0z"/></svg>';  // the wheel's pointer, turned up
-// A square is a selector's frame: four thick corner brackets in the day's colour, nothing inside (the rect lights a selected name).
-// Its + (yes) or x (no) shows only on a new schedule before the wheel gives a name; after that, colour alone.
-const BR = '<svg class="br" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="8" width="28" height="28" rx="3"/>'
-  + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26"/></svg>';
-// The toggle at the squares' top left switches this device between the bracket squares and filled ones; its icon is the look in use.
-const LOOK = '<svg class="lk" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
-  + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26"/></svg>';
-app.classList.toggle('filled', localStorage.getItem('look') === 'filled');
+// A square is filled with the day's colour, a name's letters cut out of it. Its + (yes) or x (no) shows only on a new schedule
+// before the wheel gives a name; after that, colour alone.
 const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="ck" d="M12 6v12M6 12h12"/><path class="xk" d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg>';
 // A row's name sits in its first squares, a letter in each (a name over seven letters shares them), over the days' colours,
 // all in one colour, one of the wheel's: names are ranked by the hue of their letters' average colour (in OKLab) against all
@@ -177,7 +171,7 @@ async function render() {
   const cells = (mask, no, ed, name, who) => {
     const sl = slots(name), col = name && nameColour(name);
     return cols.map(c => {
-      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = BR + MK + inSquare(sl[c.i % 7], col);
+      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = MK + inSquare(sl[c.i % 7], col);
       return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${inner}</button>`
         : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${who}, ${c.label}">${inner}</div>`;
     }).join('');
@@ -189,9 +183,8 @@ async function render() {
   h += cells(S.mask, S.no, true, S.name);
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
-    + `<button class="new" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true">'
-    + '<path d="M3 18V9A6 6 0 0 1 9 3H18M26 3H35A6 6 0 0 1 41 9V18M41 26V35A6 6 0 0 1 35 41H26M18 41H9A6 6 0 0 1 3 35V26M22 14V30M14 22H30"/></svg></button></div><button class="go" hidden></button>`
-    + `<button class="look" aria-label="Filled squares" aria-pressed="${app.classList.contains('filled')}">${LOOK}</button>`
+    + `<button class="anew" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+    + '<path d="M22 13V31M13 22H31"/></svg></button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
   app.append(input);
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
@@ -471,8 +464,8 @@ function step(c) {
 function flash(c) {
   app.querySelectorAll('.tt').forEach(e => e.remove());
   c.insertAdjacentHTML('beforeend', `<span class="tt" aria-hidden="true">${TT}</span>`);
-  const t = c.lastChild, r = t.getBoundingClientRect();
-  t.style.marginLeft = Math.max(0, 6 - r.left) - Math.max(0, r.right - innerWidth + 6) + 'px';  // keep it on screen at the edges
+  const t = c.lastChild, r = t.getBoundingClientRect(), b = app.getBoundingClientRect();
+  t.style.marginLeft = Math.max(0, b.left - r.left) - Math.max(0, r.right - b.right) + 'px';  // keep it inside the page at the edges
   t.addEventListener('animationend', () => t.remove());
 }
 
@@ -626,14 +619,10 @@ app.addEventListener('click', async e => {
     roll();
   } else if (b.matches('.fuse')) {
     lightFuse();
-  } else if (b.matches('.new')) {  // a new schedule, once mine is saved
+  } else if (b.matches('.anew')) {  // a new schedule, once mine is saved
     if (making) return;
     if (timer) { clearTimeout(timer); await saveMine(); }
     location.href = '/';
-  } else if (b.matches('.look')) {
-    const f = app.classList.toggle('filled');
-    localStorage.setItem('look', f ? 'filled' : 'brackets');
-    b.setAttribute('aria-pressed', f);
   } else if (b.matches('.go')) {
     act(b);
   } else if (b.matches('.link')) {
