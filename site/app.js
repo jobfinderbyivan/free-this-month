@@ -197,8 +197,8 @@ async function render() {
 // Its size says which: a week is one band of wax, 30 days four, a day and 59 seconds shorter stubs. Lit, it melts down as the time
 // runs out (a CSS animation, started part-way through), and its flame flickers now and then. Others see it only while it burns.
 const FUSES = [0, 59, 86400, 604800, 2592000], TALL = [60, 5, 9, 15, 60], WAX = [5, 7, 0, 3, 6];
-const FUSE_SAY = ['Schedule auto delete off', 'Schedule auto deletes in 59 seconds', 'Schedule auto deletes in 1 day',
-  'Schedule auto deletes in 1 week', 'Schedule auto deletes in 30 days'];  // flashed under the candle when its maker taps it
+const FUSE_SAY = ['Schedule autodelete off', 'Schedule autodeletes in 59 seconds', 'Schedule autodeletes in 1 day',
+  'Schedule autodeletes in 1 week', 'Schedule autodeletes in 30 days'];  // flashed under the candle when its maker taps it
 const FUSE_LABEL = ['No self-destruct', 'Deletes in 59 seconds', 'Deletes in a day', 'Deletes in a week', 'Deletes in 30 days'];
 let fuseQ = Promise.resolve(), fuseT = 0;
 function candle(k) {
@@ -230,6 +230,50 @@ function placeFuse() {
   el.setAttribute('aria-label', FUSE_LABEL[k]);
   el.innerHTML = candle(k);
 }
+// Holding the candle (or its context menu) opens a lit firecracker: tapped, it asks Confirm; confirmed, the schedule is deleted
+// now and it goes off. The page quakes, the squares and icons rattle until their colours drain away, the wheel is blown round,
+// and a new schedule opens, as from the new-schedule button.
+const CRACKER = '<svg class="fc" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="9" width="9" height="13" rx="2" fill="#e5484d"/>'
+  + '<rect x="6" y="13" width="9" height="2.6" fill="#ffd34d"/><path d="M10.5 9c0-3 2.5-3.6 4.6-4.6" fill="none" stroke="#c9b28a" stroke-width="1.4" stroke-linecap="round"/>'
+  + '<g class="spark"><circle cx="16.4" cy="4" r="1.5" fill="#fff3b0"/><path d="M16.4 .6v1.5M16.4 5.9v1.5M13 4h1.5M17.9 4h1.5M14 1.6l1 1M17.8 5.4l1 1M18.8 1.6l-1 1M15 5.4l-1 1" '
+  + 'stroke="#ffb02e" stroke-width=".9" stroke-linecap="round"/></g></svg>';
+let fuseHold = 0, fuseHeld = false, fuseDown = false;
+function openBoom() {
+  if (app.querySelector('.boom-menu') || !app.querySelector('button.fuse')) return;
+  app.insertAdjacentHTML('beforeend', `<div class="boom-menu"><button class="cracker" aria-label="Delete now">${CRACKER}</button></div>`);
+  app.querySelector('.cracker').focus();
+}
+const closeBoom = () => app.querySelector('.boom-menu')?.remove();
+async function blowUp(fc) {
+  try {
+    await api('DELETE', '/' + S.slug, null, S.mine?.tok);
+  } catch (e) {
+    if (e !== 404) return closeBoom();  // still there: nothing goes off
+  }
+  clearTimeout(timer);
+  forget();
+  const r = fc.getBoundingClientRect(), m = app.getBoundingClientRect();
+  closeBoom();
+  app.insertAdjacentHTML('beforeend', `<i class="blast" style="left:${r.left + r.width / 2 - m.left}px;top:${r.top + r.height / 2 - m.top}px"></i>`);
+  app.classList.add('boom');
+  navigator.vibrate?.([40, 30, 120]);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {  // the wheel, blown round by the blast
+    names = [];
+    mode = 'free';
+    om = 2200;
+    if (!t0) requestAnimationFrame(n => { t0 = n; requestAnimationFrame(frame); });
+  }
+  setTimeout(() => location.replace('/'), 1900);  // one-shot: a new schedule, once the dust settles
+}
+app.addEventListener('pointerdown', e => {
+  if (!e.target.closest('.boom-menu')) closeBoom();
+  if (e.button || !e.target.closest('button.fuse')) return;
+  fuseDown = true;
+  fuseHeld = false;
+  fuseHold = setTimeout(() => { fuseHeld = true; navigator.vibrate?.(12); openBoom(); }, 450);
+});
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { fuseDown = false; clearTimeout(fuseHold); });
+
 function lightFuse() {
   const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length], tok = S.mine.tok;
   S.endAt = f && Date.now() + f * 1000;
@@ -239,7 +283,7 @@ function lightFuse() {
   const t = app.lastChild;
   t.addEventListener('animationend', () => t.remove());
   // 59 seconds ticks to 58 with the real countdown, a second after the tap, before it goes (a longer flash for that one)
-  if (f === 59) t.style.animationDuration = '1.9s', setTimeout(() => t.innerHTML = text('Schedule auto deletes in 58 seconds'), 1000);
+  if (f === 59) t.style.animationDuration = '1.9s', setTimeout(() => t.innerHTML = text('Schedule autodeletes in 58 seconds'), 1000);
   fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).catch(() => load());  // one at a time, so the last tap wins
 }
 
@@ -535,7 +579,13 @@ function setWeek(w) {
 
 // A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
-app.addEventListener('contextmenu', e => e.target.closest('.c') && e.preventDefault());  // a hold is ours, not the system's menu
+app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's menu; on the candle it opens the firecracker
+  if (e.target.closest('.c')) e.preventDefault();
+  if (!e.target.closest('button.fuse')) return;
+  e.preventDefault();
+  if (fuseDown) fuseHeld = true;
+  openBoom();
+});
 app.addEventListener('pointerdown', e => {
   xDown = !!e.target.closest('.x');  // the x stays while my name loses focus to it
   if (e.button || e.target.closest('button:not(.c)')) return press = null;
@@ -606,6 +656,7 @@ app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
 addEventListener('keydown', e => {
   tapped = null;
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
+  if (e.key === 'Escape') closeBoom();
 });
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -619,7 +670,12 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.roll')) {
     roll();
   } else if (b.matches('.fuse')) {
-    lightFuse();
+    if (fuseHeld) fuseHeld = false;  // the hold opened the firecracker; the lift is not a tap
+    else lightFuse();
+  } else if (b.matches('.cracker')) {
+    if (!b.nextElementSibling) b.insertAdjacentHTML('afterend', `<button class="sure" aria-label="Confirm">${text('Confirm')}</button>`), b.nextElementSibling.focus();
+  } else if (b.matches('.sure')) {
+    blowUp(b.previousElementSibling);
   } else if (b.matches('.anew')) {  // a new schedule, once mine is saved
     if (making) return;
     if (timer) { clearTimeout(timer); await saveMine(); }

@@ -147,6 +147,17 @@ class Api(unittest.TestCase):
             con.execute("UPDATE schedules SET fuse=59, doom=? WHERE slug=?", (int(time.time()) - 1, made["slug"]))
         self.assertEqual(self.call("GET", one)[0], 404)
 
+    def test_destroy(self):
+        _, made = self.create()
+        one = "/api/schedules/%s" % made["slug"]
+        _, other = self.json("POST", one + "/rows", {"name": "B", "mask": 1})
+        self.assertEqual(self.json("DELETE", one, None, {"Edit-Token": other["tok"]})[0], 403)  # only the maker
+        self.assertEqual(self.json("DELETE", one, None, {"Edit-Token": made["tok"]}), (200, {"ok": True}))
+        self.assertEqual(self.call("GET", one)[0], 404)
+        with sqlite3.connect(app.DB_PATH) as con:  # every row went with it
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (made["slug"],)).fetchone()[0], 0)
+        self.assertEqual(self.json("DELETE", one, None, {"Edit-Token": made["tok"]})[0], 404)
+
     def test_one_row_per_wheel_name(self):
         js = (Path(__file__).parent.parent / "site" / "app.js").read_text(encoding="utf-8")
         names = re.findall(r"'([^']+)'", re.search(r"const NAMES = \[(.*?)\];", js, re.S)[1])

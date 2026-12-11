@@ -200,7 +200,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.limited("create" if route == "create" else "row"):
             return
         try:
-            obj = {} if route == "delete" else self.body()
+            obj = {} if route in ("delete", "destroy") else self.body()
             if obj is not None:
                 getattr(self, "w_" + route)(obj, *args)
         except Exception:  # never leave a client hanging; the cause is not echoed back
@@ -248,8 +248,12 @@ class Handler(SimpleHTTPRequestHandler):
         return self.write("fuse", m[1]) if m else self.reply(404, {"error": "not found"})
 
     def do_DELETE(self):
-        m = R_ROW.match(urlsplit(self.path).path)
-        return self.write("delete", m[1], int(m[2])) if m else self.reply(404, {"error": "not found"})
+        path = urlsplit(self.path).path
+        m = R_ROW.match(path)
+        if m:
+            return self.write("delete", m[1], int(m[2]))
+        m = R_ONE.match(path)
+        return self.write("destroy", m[1]) if m else self.reply(404, {"error": "not found"})
 
     def health(self):
         """Fixed public fields only. 503 when the data directory is not writable, so a broken deploy never replaces a working one."""
@@ -335,14 +339,28 @@ class Handler(SimpleHTTPRequestHandler):
         if fuse not in FUSES or isinstance(fuse, bool):
             return self.reply(400, {"error": "bad fuse"})
         with db() as con:
-            r = con.execute("SELECT p.tok FROM people p JOIN schedules s USING(slug) WHERE p.slug=? AND %s ORDER BY p.id LIMIT 1" % LIVE,
-                            (slug,)).fetchone()
-            if not r:
-                return self.reply(404, {"error": "not found"})
-            if not hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or "")):
-                return self.reply(403, {"error": "not the maker"})
+            if not self.maker(con, slug):
+                return
             con.execute("UPDATE schedules SET fuse=?, doom=? WHERE slug=?", (fuse or None, fuse and int(time.time()) + fuse or None, slug))
         self.reply(200, {"left": fuse or None})
+
+    def w_destroy(self, obj, slug):
+        """The maker deletes the schedule now, every row with it (the candle's firecracker)."""
+        with db() as con:
+            if not self.maker(con, slug):
+                return
+            con.execute("DELETE FROM people WHERE slug=?", (slug,))
+            con.execute("DELETE FROM schedules WHERE slug=?", (slug,))
+        self.reply(200, {"ok": True})
+
+    def maker(self, con, slug):
+        """True when the Edit-Token is the maker's (the schedule's first row's); otherwise it has replied 404 or 403."""
+        r = con.execute("SELECT p.tok FROM people p JOIN schedules s USING(slug) WHERE p.slug=? AND %s ORDER BY p.id LIMIT 1" % LIVE,
+                        (slug,)).fetchone()
+        ok = bool(r) and hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or ""))
+        if not ok:
+            self.reply(403 if r else 404, {"error": "not the maker" if r else "not found"})
+        return ok
 
     def w_delete(self, obj, slug, rid):
         with db() as con:

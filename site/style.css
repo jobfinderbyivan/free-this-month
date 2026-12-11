@@ -73,6 +73,25 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 /* The candle's flash: under its foot, its right edge on the squares', quick */
 .tt.fl{top:68px;bottom:auto;left:auto;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:6;white-space:nowrap;transform:none;animation:fl 1.3s ease-out forwards}
 @media (max-width:819px){.tt.fl{right:calc(50% - min(100%, 400px) / 2)}}
+/* The candle's delete menu (held): a lit firecracker; tapped, Confirm; confirmed, it goes off */
+.boom-menu{position:absolute;top:68px;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:7;display:flex;align-items:center;gap:6px;padding:4px;border-radius:12px;background:var(--ink)}
+@media (max-width:819px){.boom-menu{right:calc(50% - min(100%, 400px) / 2)}}
+.cracker{display:grid;place-items:center;width:36px;height:36px}
+.fc{width:28px;height:28px;overflow:visible}
+.spark{transform-box:fill-box;transform-origin:center;animation:sparkle .3s steps(2) infinite}
+@keyframes sparkle{50%{transform:scale(.65) rotate(45deg);opacity:.75}}
+.sure{padding:8px 10px;border-radius:8px;background:var(--no);color:var(--bg);font-size:10px}
+button.fuse{-webkit-touch-callout:none;user-select:none}
+/* It goes off: a flash where the firecracker was, the page quakes, everything rattles and its colours drain away */
+.blast{position:absolute;z-index:8;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle,#fff 0,#fff3b0 25%,#ffb02e 45%,#e5484d 60%,transparent 72%);animation:blast .7s ease-out forwards}
+@keyframes blast{from{transform:scale(.3)}to{transform:scale(10);opacity:0}}
+main.boom{animation:quake .8s cubic-bezier(.36,.07,.19,.97)}
+main.boom>:not(.blast){filter:grayscale(1);transition:filter 1.1s .1s ease-in}
+main.boom :is(.c,.h,.td,.tb,.fuse,.anew,.dots,.link){animation:rattle .09s linear 12}
+@keyframes quake{10%,90%{translate:-3px 2px}20%,80%{translate:6px -4px}30%,50%,70%{translate:-10px 6px}40%,60%{translate:10px -6px}}
+@keyframes rattle{25%{transform:translate(2px,-3px) rotate(-4deg)}50%{transform:translate(-3px,2px) rotate(3deg)}75%{transform:translate(3px,3px) rotate(-2deg)}}
+@media (prefers-reduced-motion:reduce){.spark,.blast,main.boom,main.boom :is(.c,.h,.td,.tb,.fuse,.anew,.dots,.link){animation:none}}
 @keyframes fl{0%{opacity:0;transform:translateY(-4px)}8%,78%{opacity:1;transform:none}100%{opacity:0}}
 .s{position:relative;height:18px;border-radius:9px;background:var(--line);overflow:hidden}
 .s i{position:absolute;inset:auto 0 0;height:calc(var(--f) * 100%);background:var(--dim);transition:height .2s}
