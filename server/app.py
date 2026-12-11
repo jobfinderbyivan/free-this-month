@@ -4,7 +4,8 @@ Run:   py -3 server/app.py            (http://localhost:8000, set PORT to change
 Data:  one SQLite file, DATA_DIR/free.db (default server/free.db; FREE_DB overrides).
 Env:   PORT (8000), HOST (127.0.0.1 locally, 0.0.0.0 in the image), DATA_DIR, TRUST_PROXY=1 behind Railway.
 
-Privacy: no accounts, cookies or logs. Stored: slug, start date, length, and per person the name, the days,
+Privacy: no accounts, cookies or logs. Stored: slug, start date, length, its title and name-address if its maker gave them,
+its self-destruct, and per person the name, the days,
 a SHA-256 of their edit token and two timestamps. IP addresses live only in the in-memory rate limits.
 A schedule is deleted 30 days after its last day.
 """
@@ -38,11 +39,15 @@ MAX_CONNS = 100
 MAX_SCHEDULES = 200000
 MAX_PEOPLE = 121         # rows per schedule: one for each of the wheel's names (NAMES in site/app.js)
 MAX_NAME = 24            # non-space characters, as site/icon.js counts them
+MAX_TITLE = 40           # a schedule's title, spaces included
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
 LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60)}  # per client address, in memory only
 SPECIALS = set("0123456789-_.'&+!?@#")
 SLUG = re.compile(r"^[A-Za-z0-9]{10}$")
-PAGE = re.compile(r"^/(s/[A-Za-z0-9]{10}|palette)?$")
+# A schedule's name-address: its title as its link (letters, digits and dashes), beside the slug, which stays its id
+ALIAS = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+PAGE = re.compile(r"^/(s/[A-Za-z0-9-]{1,40}|palette)?$")
+R_GET = re.compile(r"^/api/schedules/([A-Za-z0-9-]{1,40})$")  # read by slug or by name-address
 R_ONE = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})$")
 R_ROWS = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows$")
 R_ROW = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows/([0-9]{1,12})$")
@@ -83,6 +88,10 @@ def init_db():
         if "doom" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # and before the self-destruct
             con.execute("ALTER TABLE schedules ADD COLUMN fuse INTEGER")
             con.execute("ALTER TABLE schedules ADD COLUMN doom INTEGER")
+        if "alias" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # and before titles
+            con.execute("ALTER TABLE schedules ADD COLUMN title TEXT")
+            con.execute("ALTER TABLE schedules ADD COLUMN alias TEXT")
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS schedules_alias ON schedules(alias COLLATE NOCASE)")
         expire(con)
         con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
 
@@ -94,6 +103,16 @@ def clean_name(s):
     s = " ".join(unicodedata.normalize("NFKC", s).split())
     chars = [c for c in s if c != " "]
     if not 1 <= len(chars) <= MAX_NAME or any(not (c in SPECIALS or unicodedata.category(c).startswith("L")) for c in chars):
+        return None
+    return s
+
+
+def clean_title(s):
+    """A schedule's title, '' for none, or None if not allowed: as a name (letters, digits, ten specials), spaces kept, up to 40."""
+    if not isinstance(s, str):
+        return None
+    s = " ".join(unicodedata.normalize("NFKC", s).split())
+    if len(s) > MAX_TITLE or any(not (c == " " or c in SPECIALS or unicodedata.category(c).startswith("L")) for c in s):
         return None
     return s
 
@@ -216,19 +235,20 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         if not path.startswith("/api/"):
             return super().do_GET()
-        m = R_ONE.match(path)
+        m = R_GET.match(path)
         if not m:
             return self.reply(404, {"error": "not found"})
         if self.limited("read"):
             return
-        with db() as con:
-            s = con.execute("SELECT start, days, fuse, doom FROM schedules WHERE slug=? AND %s" % LIVE, (m[1],)).fetchone()
-            rows = con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (m[1],)).fetchall()
+        with db() as con:  # a slug first, then a name-address in any case
+            s = con.execute("SELECT slug, start, days, fuse, doom, title, alias FROM schedules WHERE (slug=? OR alias=? COLLATE NOCASE) "
+                            "AND %s ORDER BY slug=? DESC LIMIT 1" % LIVE, (m[1], m[1], m[1])).fetchone()
+            rows = s and con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (s[0],)).fetchall()
         if not s:
             return self.reply(404, {"error": "not found"})
         # left: seconds until it self-destructs, so a page's clock being off doesn't matter. The first row is the maker's.
-        self.reply(200, {"start": s[0], "days": s[1], "fuse": s[2] or 0, "left": s[3] and s[3] - int(time.time()),
-                         "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
+        self.reply(200, {"slug": s[0], "start": s[1], "days": s[2], "fuse": s[3] or 0, "left": s[4] and s[4] - int(time.time()),
+                         "title": s[5] or "", "alias": s[6], "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -245,7 +265,7 @@ class Handler(SimpleHTTPRequestHandler):
         if m:
             return self.write("edit", m[1], int(m[2]))
         m = R_ONE.match(path)
-        return self.write("fuse", m[1]) if m else self.reply(404, {"error": "not found"})
+        return self.write("settings", m[1]) if m else self.reply(404, {"error": "not found"})
 
     def do_DELETE(self):
         path = urlsplit(self.path).path
@@ -290,7 +310,7 @@ class Handler(SimpleHTTPRequestHandler):
             expire(con)
             if con.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
                 return self.reply(503, {"error": "full"})
-            if con.execute("SELECT 1 FROM schedules WHERE slug=?", (slug,)).fetchone():
+            if con.execute("SELECT 1 FROM schedules WHERE slug=? OR alias=? COLLATE NOCASE", (slug, slug)).fetchone():
                 return self.reply(409, {"error": "taken"})
             con.execute("INSERT INTO schedules(slug,start,days,created) VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
@@ -333,16 +353,40 @@ class Handler(SimpleHTTPRequestHandler):
             con.execute("UPDATE people SET name=?, mask=?, nomask=?, updated=? WHERE id=?", (*row, int(time.time()), rid))
         self.reply(200, {"ok": True})
 
-    def w_fuse(self, obj, slug):
-        """The maker (the schedule's first row) lights, changes or puts out its self-destruct."""
-        fuse = obj.get("fuse")
-        if fuse not in FUSES or isinstance(fuse, bool):
-            return self.reply(400, {"error": "bad fuse"})
+    def w_settings(self, obj, slug):
+        """The maker (the schedule's first row) changes any of: its self-destruct (fuse), its title, its name-address (alias,
+        null for none). A name-address another schedule has, as its own or as its slug, is taken: 409."""
+        sets, out = {}, {}
+        if "fuse" in obj:
+            fuse = obj["fuse"]
+            if fuse not in FUSES or isinstance(fuse, bool):
+                return self.reply(400, {"error": "bad fuse"})
+            sets["fuse"], sets["doom"], out["left"] = fuse or None, fuse and int(time.time()) + fuse or None, fuse or None
+        if "title" in obj:
+            title = clean_title(obj["title"])
+            if title is None:
+                return self.reply(400, {"error": "bad title"})
+            sets["title"] = title or None
+        if "alias" in obj:
+            alias = obj["alias"]
+            if alias is not None and not (isinstance(alias, str) and ALIAS.match(alias)):
+                return self.reply(400, {"error": "bad alias"})
+            sets["alias"] = out["alias"] = alias
+        if not sets:
+            return self.reply(400, {"error": "nothing to change"})
         with db() as con:
             if not self.maker(con, slug):
                 return
-            con.execute("UPDATE schedules SET fuse=?, doom=? WHERE slug=?", (fuse or None, fuse and int(time.time()) + fuse or None, slug))
-        self.reply(200, {"left": fuse or None})
+            if sets.get("alias"):
+                expire(con)  # a schedule that has run out gives its name-address up
+            if sets.get("alias") and con.execute("SELECT 1 FROM schedules WHERE slug<>? AND (alias=? COLLATE NOCASE OR slug=? COLLATE NOCASE)",
+                                                 (slug, sets["alias"], sets["alias"])).fetchone():
+                return self.reply(409, {"error": "taken"})
+            try:
+                con.execute("UPDATE schedules SET %s WHERE slug=?" % ", ".join(k + "=?" for k in sets), (*sets.values(), slug))
+            except sqlite3.IntegrityError:  # taken a moment ago by another schedule
+                return self.reply(409, {"error": "taken"})
+        self.reply(200, out)
 
     def w_destroy(self, obj, slug):
         """The maker deletes the schedule now, every row with it (the candle's firecracker)."""

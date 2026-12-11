@@ -58,7 +58,7 @@ class Api(unittest.TestCase):
         self.assertEqual(self.create(slug="AbCdE12345")[0], 409)
         s = "/api/schedules/" + made["slug"]
         code, got = self.json("GET", s)
-        self.assertEqual(got, {"start": TODAY, "days": 28, "fuse": 0, "left": None, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
+        self.assertEqual(got, {"slug": made["slug"], "start": TODAY, "days": 28, "fuse": 0, "left": None, "title": "", "alias": None, "rows": [{"id": made["id"], "name": "Mary", "mask": 5, "no": 0}]})
         code, friend = self.json("POST", s + "/rows", {"name": "Jo", "mask": 8192, "no": 2})
         self.assertEqual(code, 201)
         row = "%s/rows/%d" % (s, friend["id"])
@@ -147,6 +147,26 @@ class Api(unittest.TestCase):
             con.execute("UPDATE schedules SET fuse=59, doom=? WHERE slug=?", (int(time.time()) - 1, made["slug"]))
         self.assertEqual(self.call("GET", one)[0], 404)
 
+    def test_title_and_alias(self):
+        _, made = self.create()
+        one, tok = "/api/schedules/%s" % made["slug"], {"Edit-Token": made["tok"]}
+        _, other = self.json("POST", one + "/rows", {"name": "B", "mask": 1})
+        self.assertEqual(self.json("PUT", one, {"title": "Team Dinner"}, {"Edit-Token": other["tok"]})[0], 403)  # only the maker
+        self.assertEqual(self.json("PUT", one, {"title": "x" * 41}, tok)[0], 400)
+        self.assertEqual(self.json("PUT", one, {"title": "  Team   Dinner "}, tok), (200, {}))
+        self.assertEqual(self.json("PUT", one, {"alias": "Team Dinner"}, tok)[0], 400)  # letters, digits and dashes only
+        self.assertEqual(self.json("PUT", one, {"alias": "Team-Dinner"}, tok), (200, {"alias": "Team-Dinner"}))
+        got = self.json("GET", "/api/schedules/team-dinner")[1]  # read by name-address, any case
+        self.assertEqual((got["slug"], got["title"], got["alias"]), (made["slug"], "Team Dinner", "Team-Dinner"))
+        self.assertEqual(self.call("GET", "/s/Team-Dinner")[0], 200)  # the page itself
+        _, second = self.create()
+        self.assertEqual(self.json("PUT", "/api/schedules/" + second["slug"], {"alias": "TEAM-DINNER"}, {"Edit-Token": second["tok"]})[0], 409)
+        self.assertEqual(self.json("PUT", "/api/schedules/" + second["slug"], {"alias": made["slug"]}, {"Edit-Token": second["tok"]})[0], 409)
+        self.assertEqual(self.json("PUT", one, {"alias": None, "title": ""}, tok), (200, {"alias": None}))
+        got = self.json("GET", one)[1]
+        self.assertEqual((got["title"], got["alias"]), ("", None))
+        self.assertEqual(self.call("GET", "/api/schedules/Team-Dinner")[0], 404)
+
     def test_destroy(self):
         _, made = self.create()
         one = "/api/schedules/%s" % made["slug"]
@@ -176,7 +196,7 @@ class Api(unittest.TestCase):
             self.assertIn(b"app.js", body)
             self.assertIn("font-src 'none'", h["Content-Security-Policy"])
         self.assertEqual(self.call("GET", "/app.js")[1]["Content-Type"], "text/javascript")
-        self.assertEqual(self.call("GET", "/s/short")[0], 404)
+        self.assertEqual(self.call("GET", "/s/no_such.page")[0], 404)  # a name-address is letters, digits and dashes
         code, h = self.json("GET", "/health")
         self.assertEqual((code, h["ok"]), (200, True))
 

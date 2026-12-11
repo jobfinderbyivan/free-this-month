@@ -8,19 +8,24 @@ const app = document.getElementById('app');
 // Baked in: yes is always green and no always red, so open days take a hue well clear of both.
 // The colours come from the schedule's address, so everyone who opens a link sees what its maker saw: the page, the wheel and
 // the names' letters. A new schedule's page picks its address as it loads (create() uses it), and with it its colours.
-let SEED = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : slug();
+// A schedule's slug stays its id and its seed even when its maker gives it a name-address (its title as its link), so a page
+// opened by a name-address looks its slug up first.
+const AT = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : '';
+let first = AT && await fetch('/api/schedules/' + AT).then(r => r.ok ? r.json() : r.status, () => 0);  // load() takes it
+let SEED = first?.slug || (/^[A-Za-z0-9]{10}$/.test(AT) ? AT : slug());
 const hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };  // FNV-1a
 const prng = s => {  // mulberry32: the same numbers from the same seed, in every browser
   let a = hash(s);
   return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 };
-const R = prng(SEED), rnd = (a, b) => a + R() * (b - a), apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
-const GREEN = 145, RED = 27;
-let O;
-do O = rnd(0, 360); while (apart(O, GREEN) < 50 || apart(O, RED) < 50);
-const H = O + 180;
+const GREEN = 145, RED = 27, apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
 const ok = (l, c, h) => '#' + hex([l, c, h * Math.PI / 180]);  // OKLCH, hue in degrees; out-of-range colours are clipped
-const THEME = {
+function paint(seed) {  // a schedule's colours from its slug; rnd goes on to the wheel's
+  const R = prng(seed), rnd = (a, b) => a + R() * (b - a);
+  let O;
+  do O = rnd(0, 360); while (apart(O, GREEN) < 50 || apart(O, RED) < 50);
+  const H = O + 180;
+  return { rnd, O, THEME: {
   bg: ok(rnd(.2, .26), rnd(.02, .045), H),    // the page
   line: ok(rnd(.36, .4), rnd(.03, .055), H),  // tally tracks, the name line
   dim: ok(rnd(.54, .6), rnd(.04, .07), H),    // tally fill, dots
@@ -30,7 +35,9 @@ const THEME = {
   yes: ok(.82, .19, GREEN),
   no: ok(.66, .21, RED),
   we: ok(.8, .16, O),                         // SA and SU
-};
+  } };
+}
+const { rnd, O, THEME } = paint(SEED);
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
 // Each letter of a name gets its own bright colour for this load; the same letter keeps it everywhere on the page.
@@ -84,7 +91,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
-const S = { slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
+const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
 const store = () => 'wruf:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkAt = 0, linkGone = false;  // made: on this page; linkAt: when the link may first show
 
@@ -122,6 +129,90 @@ input.addEventListener('keyup', () => input.selectionStart === input.selectionEn
 for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => showName());
 input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
 
+// The schedule's title: its maker taps the pen (top left) and types, the keyboard on a hidden input and a rounded underscore
+// blinking where the next letter goes. Above the wheel, for everyone. Beside it, for the maker, a toggle that makes the title
+// the schedule's link (its name-address), if no other schedule has it; the link follows the title as it changes.
+const tinput = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="40" autocomplete="off" '
+  + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Title">' }).content.firstChild;
+const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path class="vane" d="M32 11C22 12 16 18.5 14.5 27l-.8 4.5 3.8-2C27 26.5 31 20 32 11Z"/><path class="shaft" d="M11.5 33L21.5 22"/>'
+  + '<path class="vein" d="M30 13.5L18 27.5"/></svg>';
+const LINK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1'
+  + 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg><span class="sw"><i></i></span>';
+const isMaker = () => !!S.slug && !!S.mine && S.mine.id === S.maker;
+const addr = t => t.normalize('NFKD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, '-').replace(/[^A-Za-z0-9-]/g, '')
+  .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+function showTitle() {
+  const el = app.querySelector('.ttl');
+  if (!el) return;
+  const on = document.activeElement === tinput;
+  el.innerHTML = (S.title || on ? `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
+    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>` : '')
+    + (isMaker() && S.title.trim() ? `<button class="alias${S.alias ? ' on' : ''}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>` : '');
+}
+const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
+let titleT = 0;
+tinput.addEventListener('input', () => {
+  tinput.value = tinput.value.replace(/[^\p{L}0-9\-_.'&+!?@# ]/gu, '');  // what the server takes, as for names
+  S.title = tinput.value;
+  showTitle();
+  clearTimeout(titleT);
+  titleT = setTimeout(saveTitle, 600);
+});
+tinput.addEventListener('keydown', e => e.key === 'Enter' && tinput.blur());
+tinput.addEventListener('focus', () => showTitle());
+tinput.addEventListener('blur', () => { setTimeout(showTitle); if (titleT) clearTimeout(titleT), saveTitle(); });
+async function saveTitle() {
+  titleT = 0;
+  if (!isMaker()) return;
+  await api('PUT', '/' + S.slug, { title: S.title }, S.mine.tok).catch(() => {});
+  shelve(S.slug, S.title);
+  if (S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // the link follows the title, or goes when it's emptied
+}
+async function setAlias(on) {
+  const a = on ? addr(S.title) : null, tok = S.mine.tok;
+  if (on && !a) return nope();
+  try {
+    await api('PUT', '/' + S.slug, { alias: a }, tok);
+    S.alias = a;
+  } catch (e) {
+    if (e === 409 && S.alias) await api('PUT', '/' + S.slug, { alias: null }, tok).then(() => S.alias = null, () => {});
+    goTo();
+    return nope();
+  }
+  goTo();
+  showTitle();
+}
+// The shelf: every schedule opened or made on this device (in the app too), newest first, with its title. The bottom-left
+// button shows them, each in its own page colour with its day colour, and its title if it has one.
+const SHELF = 'wruf-shelf', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
+function shelve(slug, title) {  // no title given: take it off
+  const list = shelf().filter(e => e[0] !== slug);
+  if (title !== undefined) list.unshift([slug, title]);
+  localStorage.setItem(SHELF, JSON.stringify(list.slice(0, 100)));  // shortcut: the 100 most recent, until someone keeps more
+}
+const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
+function openShelf() {
+  const v = document.createElement('div');
+  v.className = 'shelf';
+  v.setAttribute('role', 'dialog');
+  v.setAttribute('aria-label', 'Schedules');
+  v.innerHTML = `<button class="shut" aria-label="Close">${svg('x')}</button>` + shelf().map(([s, t]) => {
+    const { bg, wk0, ink, line } = paint(s).THEME;
+    return `<a class="it${s === S.slug ? ' here' : ''}" href="/s/${s}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}" `
+      + `aria-label="${t ? t.replace(/&/g, '&amp;') : 'Schedule'}"><i></i>${t ? text(t) : ''}</a>`;
+  }).join('');
+  app.append(v);
+  v.querySelector('.shut').focus({ preventScroll: true });
+}
+
+function nope() {  // taken (or nothing to make a link of): the toggle shakes and stays off
+  showTitle();
+  const t = app.querySelector('.alias');
+  t?.classList.remove('err'), t?.offsetWidth, t?.classList.add('err');
+}
+
 // My row's squares, drawn from the name and the editing state: the letters, our own selection (all of it, after a hold) and our
 // own caret (in the square the next letter goes into). The x that takes my row away shows while I'm editing.
 let holding = false, xDown = false;
@@ -143,12 +234,16 @@ function showName(leaving) {
 }
 
 async function load() {
-  const d = await api('GET', '/' + S.slug).catch(e => e);
-  if (d === 404) return location.replace('/');
+  const d = first || await api('GET', '/' + S.slug).catch(e => e);
+  first = 0;
+  if (d === 404) return shelve(S.slug), location.replace('/');
   if (typeof d !== 'object') return;
   S.start = d.start;
   S.days = d.days;
   [S.maker, S.fuse, S.endAt] = [d.rows[0]?.id, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the first row is the maker's
+  if (document.activeElement !== tinput) [S.title, S.alias, tinput.value] = [d.title || '', d.alias || null, d.title || ''];
+  goTo();  // the address bar shows the name-address while there is one
+  shelve(S.slug, S.title);
   S.mine = JSON.parse(localStorage.getItem(store()) || 'null');
   const me = S.mine && d.rows.find(r => r.id === S.mine.id);
   if (S.mine && !me) forget();
@@ -182,11 +277,13 @@ async function render() {
   for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
   h += cells(S.mask, S.no, true, S.name);
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
+  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
     + `<button class="anew" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
     + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg></button></div><button class="go" hidden></button>`
-    + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '');
-  app.append(input);
+    + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
+    + '<div class="ttl"></div>' + (isMaker() ? `<button class="pen" aria-label="Title">${PEN}</button>` : '');
+  app.append(input, tinput);
+  showTitle();
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
   sync();
@@ -252,6 +349,7 @@ async function blowUp(fc) {
   }
   clearTimeout(timer);
   forget();
+  shelve(S.slug);
   const r = fc.getBoundingClientRect(), m = app.getBoundingClientRect();
   closeBoom();
   app.insertAdjacentHTML('beforeend', `<i class="blast" style="left:${r.left + r.width / 2 - m.left}px;top:${r.top + r.height / 2 - m.top}px"></i>`);
@@ -267,6 +365,7 @@ async function blowUp(fc) {
 }
 app.addEventListener('pointerdown', e => {
   if (!e.target.closest('.boom-menu')) closeBoom();
+  if (document.activeElement === tinput && !e.target.closest('.pen, .ttl')) tinput.blur();
   if (e.button || !e.target.closest('button.fuse')) return;
   fuseDown = true;
   fuseHeld = false;
@@ -393,6 +492,7 @@ async function create() {
     S.maker = r.id;
     localStorage.setItem(store(), JSON.stringify(S.mine));
     history.replaceState(null, '', '/s/' + s);
+    shelve(s, '');
     render();
     if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) changed();  // marked while it was on its way: save that too
   } catch (e) {
@@ -688,8 +788,8 @@ app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
 
 addEventListener('keydown', e => {
   tapped = null;
-  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
-  if (e.key === 'Escape') closeBoom();
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input && e.target !== tinput) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
+  if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click();
   wheelSkip = false;  // a key's click on the wheel is always a tap
 });
 app.addEventListener('click', async e => {
@@ -707,6 +807,17 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.fuse')) {
     if (fuseHeld) fuseHeld = false;  // the hold opened the firecracker; the lift is not a tap
     else lightFuse();
+  } else if (b.matches('.kept')) {
+    openShelf();
+  } else if (b.matches('.shut')) {
+    b.parentNode.remove();
+    app.querySelector('.kept')?.focus({ preventScroll: true });
+  } else if (b.matches('.pen')) {  // inside the tap, so a phone opens its keyboard
+    tinput.focus({ preventScroll: true });
+    tinput.setSelectionRange(1e3, 1e3);
+    showTitle();  // a window without focus gets no focus event
+  } else if (b.matches('.alias')) {
+    setAlias(!S.alias);
   } else if (b.matches('.cracker')) {
     if (!b.nextElementSibling) b.insertAdjacentHTML('afterend', `<button class="sure" aria-label="Confirm">${text('Confirm')}</button>`), b.nextElementSibling.focus();
   } else if (b.matches('.sure')) {
@@ -754,5 +865,5 @@ async function palette() {
 
 const path = location.pathname;
 if (path === '/palette') palette();
-else if (path.startsWith('/s/')) { S.slug = path.slice(3); load(); }
+else if (path.startsWith('/s/')) { S.slug = SEED; load(); }
 else render();
