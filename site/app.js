@@ -112,8 +112,9 @@ async function icon(name) {
 }
 
 // The name: a real input kept invisible (never the system's caret or selection), its letters drawn in my row's first squares.
-// A name comes only from the wheel. After that, holding my row selects the whole name (drawn by us) and opens the keyboard,
-// and typing replaces it, up to 20 characters.
+// A name comes from the wheel, or from holding my first square with no name yet and typing one. With a name, holding my row
+// selects the whole name (drawn by us) and opens the keyboard, and typing replaces it, up to 20 characters. A typed name makes a
+// new schedule once the typing ends, not at its first letter.
 const input = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="20" autocomplete="off" '
   + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Name">' }).content.firstChild;
 input.addEventListener('input', e => {
@@ -127,7 +128,10 @@ input.addEventListener('keydown', e => e.key === 'Enter' && input.blur());
 // shortcut: the drawn caret always sits at the end, so the real one is pinned there too (no mid-name editing).
 input.addEventListener('keyup', () => input.selectionStart === input.selectionEnd && input.setSelectionRange(1e3, 1e3));
 for (const ev of ['focus', 'select', 'keyup']) input.addEventListener(ev, () => showName());
-input.addEventListener('blur', e => showName(e.relatedTarget || 'away'));  // while blur runs, the input may still count as focused
+input.addEventListener('blur', e => {
+  showName(e.relatedTarget || 'away');  // while blur runs, the input may still count as focused
+  setTimeout(() => !S.slug && changed());  // one-shot: a typed name makes the new schedule now
+});
 
 // The schedule's title, top left, centred on the wheel's line. The icons hide in the title and the title hides in the quill:
 // a tap on the title tucks it into the quill, a tap on the quill brings it back out. For the maker: with no title the quill
@@ -154,10 +158,10 @@ function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
   const on = document.activeElement === tinput, m = isMaker(), has = !!S.title.trim();
-  const pen = `<button class="pen" aria-label="Title">${PEN}</button>`;
+  const us = '<i class="us"></i>', pen = `<button class="pen" aria-label="Title">${PEN}${on && !S.title ? us : ''}</button>`;  // empty: the underscore under the quill
   const link = `<button class="alias${S.alias ? ' on' : ''}${has ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>`;
   const tx = `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
-    + `${text(S.title)}${on ? '<i class="us"></i>' : ''}</span>`;
+    + `${text(S.title)}${on && S.title ? us : ''}</span>`;
   el.innerHTML = on ? (S.title ? '' : pen) + tx + (m ? link : '')  // writing: the quill goes with the first letter
     : !has ? (m ? pen : '')
     : tmode === 'opts' && m ? pen + link + DEL
@@ -258,6 +262,63 @@ function openShelf() {
   v.querySelector('.shut').focus({ preventScroll: true });
 }
 
+// Holding a card's title, on a schedule made on this device (the maker's), writes it there: lifting the finger opens the keyboard
+// on a hidden input, and our underscore follows the letters. Enter or a tap off it keeps it, and the link follows the title, as
+// on the schedule itself; if it can't be saved (offline, say), the old title comes back. Others' schedules: a hold does nothing.
+const sinput = tinput.cloneNode();
+let card = null, cardHold = 0, cardAt = null;
+const drawCard = () => card.a.innerHTML = `<i></i><span class="tx">${text(sinput.value)}<i class="us"></i></span>`;
+const titled = (s, t) => localStorage.setItem(SHELF, JSON.stringify(shelf().map(e => e[0] === s ? [s, t, e[2]] : e)));  // in place: writing isn't using
+sinput.addEventListener('input', () => {
+  sinput.value = sinput.value.replace(/[^\p{L}0-9\-_.'&+!?@# ]/gu, '');  // what the server takes
+  drawCard();
+});
+sinput.addEventListener('keydown', e => e.key === 'Enter' && sinput.blur());
+sinput.addEventListener('blur', async () => {
+  const { a, s, tok, alias, was } = card, t = sinput.value, show = t => a.innerHTML = '<i></i>' + (t ? text(t) : '');
+  card = null;
+  sinput.remove();
+  show(t);
+  if (t === was) return;
+  titled(s, t);
+  if (s === S.slug) return [S.title, tinput.value] = [t, t], showTitle(), saveTitle();
+  const put = b => api('PUT', '/' + s, b, tok);
+  if (!await put({ title: t }).then(() => true, () => false)) return show(was), titled(s, was);
+  if (alias && addr(t) !== alias) await put({ alias: addr(t) || null }).catch(e => e === 409 && put({ alias: null })).catch(() => {});
+});
+app.addEventListener('pointerdown', e => {
+  clearTimeout(cardHold);
+  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && JSON.parse(localStorage.getItem('wruf:' + s) || 'null');
+  if (e.button || !mine || card) return;
+  cardAt = [e.clientX, e.clientY];
+  const maker = s === S.slug ? Promise.resolve(isMaker() && { title: S.title, alias: S.alias })
+    : api('GET', '/' + s).then(d => d.rows[0]?.id === mine.id && d, () => null);  // the first row is the maker's
+  cardHold = setTimeout(async () => {
+    const d = await maker;
+    if (!d || !a.isConnected || card) return;
+    card = { a, s, tok: mine.tok, alias: d.alias, was: d.title || '', held: true };
+    sinput.value = card.was;
+    drawCard();
+    navigator.vibrate?.(12);
+  }, 450);
+});
+addEventListener('pointermove', e => cardAt && Math.hypot(e.clientX - cardAt[0], e.clientY - cardAt[1]) > 10 && clearTimeout(cardHold));
+addEventListener('pointerup', () => {
+  clearTimeout(cardHold);
+  cardAt = null;
+  if (!card?.held) return;
+  card.held = false;
+  card.a.parentElement.append(sinput);
+  sinput.focus({ preventScroll: true });  // inside the lift, so a phone opens its keyboard
+  sinput.setSelectionRange(1e3, 1e3);
+  eat = true;  // the click this lift makes would open the schedule
+});
+addEventListener('pointercancel', () => {
+  clearTimeout(cardHold);
+  cardAt = null;
+  if (card?.held) card.a.innerHTML = '<i></i>' + (card.was ? text(card.was) : ''), card = null;
+});
+
 function nope() {  // taken (or nothing to make a link of): the toggle shakes and stays off
   showTitle();
   const t = app.querySelector('.alias');
@@ -329,7 +390,7 @@ async function render() {
   if (S.rows.length) h += cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
   for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
   h += cells(S.mask, S.no, true, S.name);
-  if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
+  h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');  // always, so nothing below moves
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
     + `<button class="anew" aria-label="New schedule">${NEW}</button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
@@ -415,18 +476,18 @@ async function blowUp(fc) {
   }
   setTimeout(() => location.replace('/'), 1900);  // one-shot: a new schedule, once the dust settles
 }
-// A view a hold opened (the firecracker, the title's icons, my name being edited) closes on the next tap off it, and that whole
+// A view a hold opened (the firecracker, the title's icons, my name or a shelf title being written) closes on the next tap off it, and that whole
 // tap does nothing else: whatever it lands on, or slides over, stays as it was.
 let eat = false;
 addEventListener('pointerdown', e => {
   const v = app.querySelector('.boom-menu') ? '.boom-menu' : tmode === 'opts' || tnext === 'opts' ? '.ttl'
-    : document.activeElement === input ? '.x, input' : '';
+    : document.activeElement === input ? '.x, input' : document.activeElement === sinput ? 'input' : '';
   if (!(eat = !!v && !e.target.closest(v))) return;
   e.stopPropagation();
   e.preventDefault();
   if (v === '.boom-menu') closeBoom();
   else if (v === '.ttl') swap(tback);  // the icons go back into the title
-  else input.blur();
+  else document.activeElement.blur();  // my name, or a shelf title, being written: kept
 }, true);
 for (const ev of ['pointermove', 'touchmove', 'pointerup', 'contextmenu', 'click']) addEventListener(ev, e => {
   if (!eat || ev === 'pointermove' && !e.buttons) return;  // a mouse just passing by is not part of the tap
@@ -462,7 +523,7 @@ function lightFuse() {
 // Everything that follows from the current state without rebuilding the page.
 function sync() {
   const named = !!normalize(S.name);
-  input.disabled = !named;  // nothing to type into until the wheel gives a name; emptied, it waits for the wheel again
+  input.disabled = !named && document.activeElement !== input;  // no name: only a hold on my first square opens it
   app.querySelector('.roll').classList.toggle('call', !named);  // no name yet: the wheel wiggles now and then to be tapped
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
   const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
@@ -482,7 +543,7 @@ function sync() {
     s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
-  go.dataset.act = S.mine ? '' : S.slug ? (ready ? 'save' : '') : normalize(S.name) && !making ? 'create' : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
+  go.dataset.act = S.mine ? '' : S.slug ? (ready ? 'save' : '') : normalize(S.name) && !making && document.activeElement !== input ? 'create' : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
   go.hidden = !go.dataset.act;
   go.innerHTML = svg('check');
   go.setAttribute('aria-label', go.dataset.act);
@@ -490,7 +551,7 @@ function sync() {
 }
 
 function changed() {
-  if (!S.slug && !making && normalize(S.name)) create();  // the wheel's name alone makes it, marked days or not
+  if (!S.slug && !making && normalize(S.name) && document.activeElement !== input) create();  // the name alone makes it, marked days or not
   sync();
   if (S.mine) {
     clearTimeout(timer);
@@ -791,7 +852,7 @@ function setWeek(w) {
 // A sideways swipe anywhere, your own days included, drags the weeks and changes week; a tap on one of your days moves it a step.
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
 app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's menu; on the candle it opens the firecracker
-  if (e.target.closest('.c, .roll, .ttl')) e.preventDefault();
+  if (e.target.closest('.c, .roll, .ttl, .shelf .it')) e.preventDefault();
   if (e.target.closest('.ttl .tx, .ttl .pen') && isMaker() && S.title.trim() && document.activeElement !== tinput) {
     clearTimeout(titleHold);
     titleHeld = true;
@@ -815,7 +876,7 @@ app.addEventListener('pointerdown', e => {
   drag = false;
   clearTimeout(holdT);
   // Holding one of my squares, once there's a name: the whole name shows selected, and lifting the finger opens the keyboard.
-  if (c && !sliding && !input.disabled) holdT = setTimeout(() => { holding = true; navigator.vibrate?.(12); showName(); }, 450);
+  if (c && !sliding && (!input.disabled || c.dataset.i % 7 === 0)) holdT = setTimeout(() => { holding = true; navigator.vibrate?.(12); showName(); }, 450);
 });
 addEventListener('pointermove', e => {
   const g = grid();
@@ -845,6 +906,7 @@ addEventListener('pointerup', e => {
   clearTimeout(holdT);
   if (holding) {  // inside the lift, so a phone opens its keyboard
     holding = false;
+    input.disabled = false;
     input.style.top = c.offsetTop + 'px';  // where the system scrolls to keep it in view
     input.focus({ preventScroll: true });
     input.setSelectionRange(0, input.value.length);
@@ -873,7 +935,8 @@ addEventListener('keydown', e => {
   tapped = null;
   eat = false;  // a key's click is never part of a tap
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input && e.target !== tinput) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
-  if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click(), tmode === 'opts' && swap(tback);
+  if (e.key === 'Escape' && document.activeElement === sinput) sinput.blur();  // a shelf title first, then the shelf
+  else if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click(), tmode === 'opts' && swap(tback);
   wheelSkip = false;  // a key's click on the wheel is always a tap
 });
 app.addEventListener('click', e => {  // a tap on the title tucks it into the quill

@@ -29,7 +29,7 @@ main{display:grid;gap:22px;justify-items:center;width:100%;max-width:1000px;touc
 .td.top{top:-3px;gap:6px}  /* the icon a little above its caret */
 .td .pin{width:19px;height:19px;fill:var(--pin,var(--we))}
 .td .pin circle{fill:var(--bg)}
-.tb{display:grid;justify-items:center;color:var(--ink)}  /* under today's last square, the caret pointing up at it */
+.tb{display:grid;justify-items:center;height:9.86px;color:var(--ink)}  /* under today's last square, the caret pointing up at it */
 .tb svg{display:block;width:10.75px;height:9.86px;fill:currentColor}
 /* The self-destruct candle, beside the wheel at the top right of the squares, its foot level with the wheel's; it melts as its
    time runs out and its flame flickers now and then (app.js, candle()). Wide: the days are centred, 7 cells and 6 gaps. */
@@ -99,6 +99,8 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .ttl .tx:has(.us){padding-right:.9em}
 .ttl svg.t{flex:0 1 auto;min-width:0;max-width:100%;height:auto}
 .us{position:absolute;right:0;bottom:4%;width:.75em;height:3px;border-radius:2px;background:var(--ink);animation:blink 1.1s steps(1) infinite}  /* under the letters, at any size */
+.pen{position:relative}
+.pen .us{right:auto;left:5.5px;bottom:0;width:11px}  /* no title yet: under the quill */
 
 /* The shelf: this device's schedules over the page, each a card in its own page colour, its day colour, its title if any */
 .shelf{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;gap:10px;padding:max(28px, 50svh - 200px) 20px 40px;overflow-y:auto;background:var(--bg)}
@@ -110,9 +112,10 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .shelf .order svg{width:32px;height:32px}
 .shelf .order rect{fill:currentColor}
 .shelf .order :is(path,circle){fill:none;stroke:var(--bg);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-.shelf .it{display:flex;align-items:center;gap:8px;flex:none;width:min(100%, 320px);padding:6px;border-radius:10px;background:var(--b);color:var(--k);font-size:15px;box-shadow:0 0 0 1px var(--l)}
-.shelf .it a{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit;text-decoration:none;border-radius:6px}
-.shelf .it i{flex:none;width:44px;height:44px;border-radius:6px;background:var(--d)}
+.shelf .it{position:relative;display:flex;align-items:center;gap:8px;flex:none;width:min(100%, 320px);padding:6px;border-radius:10px;background:var(--b);color:var(--k);font-size:15px;box-shadow:0 0 0 1px var(--l)}
+.shelf .it a{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit;text-decoration:none;border-radius:6px;user-select:none;-webkit-touch-callout:none}
+.shelf .tx{position:relative;display:flex;min-width:0;padding-right:.9em}  /* a title being written, our underscore after it */
+.shelf .it a>i{flex:none;width:44px;height:44px;border-radius:6px;background:var(--d)}
 .shelf .tell{flex:none;display:grid;place-items:center;width:44px;height:44px;color:var(--k)}  /* the share button's look: a round button, its arrow cut out */
 .shelf .tell svg{width:32px;height:32px}
 .shelf .tell circle{fill:currentColor}
