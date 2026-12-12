@@ -40,6 +40,9 @@ android {
             }
         }
         getByName("release") {
+            // This PC's debug key: the owner's choice for home updates through Home Dock (Android only installs an update
+            // signed like the app already there). Google Play would need a real release key and one reinstall.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                enable = true
             }
@@ -58,6 +61,8 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // Home Dock's phone side, shared by every app of the owner's: <projects>/Home Dock/android
+    sourceSets["main"].java.srcDir(file("../../../../../../Home Dock/android"))
 }
 
 kotlin {
