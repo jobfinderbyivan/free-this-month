@@ -228,16 +228,22 @@ function shelve(slug, title) {  // no title given: take it off
 }
 const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
   + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
+const NEW = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'  // two cycling arrows cut out
+  + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg>';
+// Over the cards: a new schedule (the same button as under the squares) and the close. Each card opens its schedule, and
+// its share button copies that schedule's link, flashing Copied to Clipboard in place of the title.
 function openShelf() {
   const v = document.createElement('div');
   v.className = 'shelf';
   v.setAttribute('role', 'dialog');
   v.setAttribute('aria-label', 'Schedules');
-  v.innerHTML = `<button class="shut" aria-label="Close">${svg('x')}</button>` + shelf().map(([s, t]) => {
-    const { bg, wk0, ink, line } = paint(s).THEME;
-    return `<a class="it${s === S.slug ? ' here' : ''}" href="/s/${s}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}" `
-      + `aria-label="${t ? t.replace(/&/g, '&amp;') : 'Schedule'}"><i></i>${t ? text(t) : ''}</a>`;
-  }).join('');
+  const send = `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30"/><path transform="translate(18 18)" d="${SHARE}"/></svg>`;
+  v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button><button class="shut" aria-label="Close">${svg('x')}</button></div>`
+    + shelf().map(([s, t]) => {
+      const { bg, wk0, ink, line } = paint(s).THEME, name = t ? t.replace(/&/g, '&amp;') : 'Schedule';
+      return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
+        + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
+    }).join('');
   app.append(v);
   v.querySelector('.shut').focus({ preventScroll: true });
 }
@@ -313,8 +319,7 @@ async function render() {
   h += cells(S.mask, S.no, true, S.name);
   if (cols.some(c => c.today)) h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
-    + `<button class="anew" aria-label="New schedule"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
-    + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg></button></div><button class="go" hidden></button>`
+    + `<button class="anew" aria-label="New schedule">${NEW}</button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
     + '<div class="ttl"></div>';
   app.append(input, tinput);
@@ -496,7 +501,7 @@ function placeLink() {
 // twirling, into Copied to Clipboard and copies the link (site/namefont.js).
 // In the app (app/), the clipboard is native: no click or focus needed, so any touch can copy. In a browser, the browser's rules.
 const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
-const copyLink = () => clip ? clip.writeText(location.href).then(() => true, () => false) : Promise.resolve(false);
+const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(location.href);
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
 const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
   g.fillStyle = THEME.ink;
@@ -859,8 +864,15 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.kept')) {
     openShelf();
   } else if (b.matches('.shut')) {
-    b.parentNode.remove();
+    b.closest('.shelf').remove();
     app.querySelector('.kept')?.focus({ preventScroll: true });
+  } else if (b.matches('.tell')) {  // a schedule's link from the shelf; the words only if the copy worked
+    const a = b.previousElementSibling, s = b.dataset.s;
+    if (!await copy(s === S.slug ? location.href : location.origin + '/s/' + s)) return;
+    clearTimeout(a.t);
+    a.was ??= a.innerHTML;
+    a.innerHTML = '<i></i>' + text('Copied to Clipboard', ch => ok(...letterLch(ch)));
+    a.t = setTimeout(() => { a.innerHTML = a.was; a.was = null; }, 1300);
   } else if (b.matches('.pen')) {
     if (titleHeld) titleHeld = false;  // the hold brought the icons out; the lift is not a tap
     else if (tmode === 'tuck' && S.title.trim()) swap('title');  // the title comes back out of the quill
