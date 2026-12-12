@@ -278,7 +278,7 @@ async function load() {
   const d = first || await api('GET', '/' + S.slug).catch(e => e);
   first = 0;
   if (d === 404) return shelve(S.slug), location.replace('/');
-  if (typeof d !== 'object') return;
+  if (!d?.rows) return;  // offline, with no copy of this schedule yet (sw.js keeps one of every schedule opened)
   S.start = d.start;
   S.days = d.days;
   [S.maker, S.fuse, S.endAt] = [d.rows[0]?.id, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the first row is the maker's
@@ -290,7 +290,9 @@ async function load() {
   if (S.mine && !me) forget();
   S.rows = d.rows.filter(r => r !== me);
   if (me) [S.name, S.mask, S.no, input.value] = [me.name, me.mask, me.no || 0, me.name];
+  if (me && S.mine.pend) ({ name: S.name, mask: S.mask, no: S.no } = S.mine.pend, input.value = S.name);  // changed offline, not sent yet
   render();
+  if (me && S.mine.pend) saveMine();
 }
 
 function forget() {
@@ -473,12 +475,19 @@ async function saveMine() {
   timer = null;
   const name = normalize(S.name);
   if (!name) return;
+  const row = { name, mask: S.mask, no: S.no }, mine = S.mine, keep = () => localStorage.setItem(store(), JSON.stringify(mine));
   try {
-    await api('PUT', `/${S.slug}/rows/${S.mine.id}`, { name, mask: S.mask, no: S.no }, S.mine.tok);
+    await api('PUT', `/${S.slug}/rows/${mine.id}`, row, mine.tok);
+    if (mine.pend) delete mine.pend, keep();
   } catch (e) {
-    if (e === 403 || e === 404) { forget(); load(); } else oops();
+    if (e === 403 || e === 404) { forget(); load(); return; }
+    mine.pend = row;  // offline, or the server failed: kept on this device, sent when the connection is back or the page comes back
+    keep();
+    oops();
   }
 }
+// The connection is back (an event, not a timer): send what was changed offline, or make the schedule that couldn't be made.
+addEventListener('online', () => (!S.slug || S.mine?.pend) && changed());
 
 function oops() {
   const go = app.querySelector('.go');
@@ -935,6 +944,7 @@ async function palette() {
   app.innerHTML = `<div class="pal">${h}</div>`;
 }
 
+navigator.serviceWorker?.register('/sw.js');  // offline: sw.js
 const path = location.pathname;
 if (path === '/palette') palette();
 else if (path.startsWith('/s/')) { S.slug = SEED; load(); }
