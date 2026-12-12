@@ -93,7 +93,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
 const store = () => 'wruf:' + S.slug;
-let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkAt = 0, linkGone = false;  // made: on this page; linkAt: when the link may first show
+let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkGone = false;  // made: on this page
 
 async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
@@ -218,19 +218,25 @@ async function setAlias(on) {
   goTo();
   showTitle();
 }
-// The shelf: every schedule opened or made on this device (in the app too), newest first, with its title. The bottom-left
-// button shows them, each in its own page colour with its day colour, and its title if it has one.
-const SHELF = 'wruf-shelf', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
+// The shelf: every schedule opened or made on this device (in the app too), most recently used first, with its title and when it
+// first came to this device. The bottom-left button shows them, each in its own page colour with its day colour, and its title
+// if it has one; a toggle there orders them by most recently used or newest (kept in localStorage `wruf-sort`).
+const SHELF = 'wruf-shelf', SORT = 'wruf-sort', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
 function shelve(slug, title) {  // no title given: take it off
-  const list = shelf().filter(e => e[0] !== slug);
-  if (title !== undefined) list.unshift([slug, title]);
-  localStorage.setItem(SHELF, JSON.stringify(list.slice(0, 100)));  // shortcut: the 100 most recent, until someone keeps more
+  const list = shelf(), was = list.find(e => e[0] === slug), rest = list.filter(e => e !== was);
+  if (title !== undefined) rest.unshift([slug, title, was ? was[2] || 0 : Date.now()]);  // kept before the times were: 0, the oldest
+  localStorage.setItem(SHELF, JSON.stringify(rest.slice(0, 100)));  // shortcut: the 100 most recent, until someone keeps more
 }
 const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
   + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
 const NEW = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'  // two cycling arrows cut out
   + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg>';
-// Over the cards: a new schedule (the same button as under the squares) and the close. Each card opens its schedule, and
+// The order toggle shows the order in use: a clock, most recently used first; a sparkle, newest first.
+const USED = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/><circle cx="22" cy="22" r="10"/>'
+  + '<path d="M22 16.5V22l3.5 2.5"/></svg>';
+const NEWEST = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
+  + '<path d="M22 10.5C22.9 17.6 26.4 21.1 33.5 22 26.4 22.9 22.9 26.4 22 33.5 21.1 26.4 17.6 22.9 10.5 22 17.6 21.1 21.1 17.6 22 10.5Z"/></svg>';
+// Over the cards: a new schedule (the same button as under the squares), the order toggle and the close. Each card opens its schedule, and
 // its share button copies that schedule's link, flashing Copied to Clipboard in place of the title.
 function openShelf() {
   const v = document.createElement('div');
@@ -238,8 +244,12 @@ function openShelf() {
   v.setAttribute('role', 'dialog');
   v.setAttribute('aria-label', 'Schedules');
   const send = `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30"/><path transform="translate(18 18)" d="${SHARE}"/></svg>`;
-  v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button><button class="shut" aria-label="Close">${svg('x')}</button></div>`
-    + shelf().map(([s, t]) => {
+  const byNew = localStorage.getItem(SORT) === 'new', list = shelf();
+  if (byNew) list.sort((a, b) => (b[2] || 0) - (a[2] || 0));
+  v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button>`
+    + `<button class="order" aria-label="${byNew ? 'Newest first' : 'Recently used first'}">${byNew ? NEWEST : USED}</button>`
+    + `<button class="shut" aria-label="Close">${svg('x')}</button></div>`
+    + list.map(([s, t]) => {
       const { bg, wk0, ink, line } = paint(s).THEME, name = t ? t.replace(/&/g, '&amp;') : 'Schedule';
       return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
         + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
@@ -405,10 +415,27 @@ async function blowUp(fc) {
   }
   setTimeout(() => location.replace('/'), 1900);  // one-shot: a new schedule, once the dust settles
 }
+// A view a hold opened (the firecracker, the title's icons, my name being edited) closes on the next tap off it, and that whole
+// tap does nothing else: whatever it lands on, or slides over, stays as it was.
+let eat = false;
+addEventListener('pointerdown', e => {
+  const v = app.querySelector('.boom-menu') ? '.boom-menu' : tmode === 'opts' || tnext === 'opts' ? '.ttl'
+    : document.activeElement === input ? '.x, input' : '';
+  if (!(eat = !!v && !e.target.closest(v))) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (v === '.boom-menu') closeBoom();
+  else if (v === '.ttl') swap(tback);  // the icons go back into the title
+  else input.blur();
+}, true);
+for (const ev of ['pointermove', 'touchmove', 'pointerup', 'contextmenu', 'click']) addEventListener(ev, e => {
+  if (!eat || ev === 'pointermove' && !e.buttons) return;  // a mouse just passing by is not part of the tap
+  e.stopPropagation();
+  if (ev !== 'touchmove') e.preventDefault();
+  if (ev === 'click') eat = false;
+}, true);
 app.addEventListener('pointerdown', e => {
-  if (!e.target.closest('.boom-menu')) closeBoom();
   if (document.activeElement === tinput && !e.target.closest('.pen, .ttl')) tinput.blur();
-  if ((tmode === 'opts' || tnext === 'opts') && !e.target.closest('.ttl')) swap(tback);  // the icons go back into the title
   titleHeld = false;
   if (!e.button && isMaker() && S.title.trim() && document.activeElement !== tinput && e.target.closest('.ttl .tx, .ttl .pen'))
     titleHold = setTimeout(() => { titleHeld = true; navigator.vibrate?.(12); titleOpts(); }, 450);
@@ -455,7 +482,7 @@ function sync() {
     s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
-  go.dataset.act = S.mine ? '' : ready ? (S.slug ? 'save' : making ? '' : 'create') : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
+  go.dataset.act = S.mine ? '' : S.slug ? (ready ? 'save' : '') : normalize(S.name) && !making ? 'create' : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
   go.hidden = !go.dataset.act;
   go.innerHTML = svg('check');
   go.setAttribute('aria-label', go.dataset.act);
@@ -463,7 +490,7 @@ function sync() {
 }
 
 function changed() {
-  if (!S.slug && !making && normalize(S.name) && (S.mask || S.no)) create();
+  if (!S.slug && !making && normalize(S.name)) create();  // the wheel's name alone makes it, marked days or not
   sync();
   if (S.mine) {
     clearTimeout(timer);
@@ -496,11 +523,11 @@ function oops() {
   go.classList.add('err');
 }
 
-// Under the schedule, a way to copy its link. On a schedule made on this page: the link itself, 4 s after the wheel gives you a
-// name, flashing and floating in. On one you opened: the share button, once your row is in, simply there. It stays
+// Under the schedule, a way to copy its link. On a schedule made on this page: the link itself, the moment the wheel's name has
+// made it, popping up and roaming in. On one you opened: the share button, once your row is in, simply there. It stays
 // until it is copied, and once copied it is gone for the rest of the visit.
 function placeLink() {
-  if (linkGone || app.querySelector('.link') || !S.slug || !normalize(S.name) || (made ? !linked && Date.now() < linkAt : !S.mine)) return;
+  if (linkGone || app.querySelector('.link') || !S.mine || !normalize(S.name)) return;
   app.querySelector('.bar').insertAdjacentHTML('afterend', `<button class="link${made ? (linked ? '' : ' new') : ' btn'}" aria-label="${made ? 'Copy link' : 'Share'}"></button>`);
   linked = true;
   drawLink(app.querySelector('.link'));
@@ -533,7 +560,7 @@ function slug() {
   return s;
 }
 
-// A new schedule gets its link the moment it has a name and a marked day, with no tap.
+// A new schedule gets its link the moment the wheel gives it a name, with no tap.
 async function create() {
   making = true;
   const s = SEED, sent = [S.name, S.mask, S.no];
@@ -609,8 +636,6 @@ function turned() {
 }
 function landed() {
   if (S.name === before) return;
-  linkAt = Date.now() + 4000;
-  setTimeout(placeLink, 4000);  // one-shot: the link's entrance, 4 s after the name
   changed();
 }
 function roll(power = 0) {  // power: a throw from a long hold, in double taps' worth
@@ -846,6 +871,7 @@ app.addEventListener('wheel', e => {  // a trackpad's sideways swipe
 
 addEventListener('keydown', e => {
   tapped = null;
+  eat = false;  // a key's click is never part of a tap
   if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target !== input && e.target !== tinput) setWeek(S.week + (e.key === 'ArrowRight' ? 1 : -1));
   if (e.key === 'Escape') closeBoom(), app.querySelector('.shelf .shut')?.click(), tmode === 'opts' && swap(tback);
   wheelSkip = false;  // a key's click on the wheel is always a tap
@@ -872,6 +898,11 @@ app.addEventListener('click', async e => {
     else lightFuse();
   } else if (b.matches('.kept')) {
     openShelf();
+  } else if (b.matches('.order')) {  // the other order, kept on this device
+    localStorage.setItem(SORT, localStorage.getItem(SORT) === 'new' ? 'used' : 'new');
+    b.closest('.shelf').remove();
+    openShelf();
+    app.querySelector('.shelf .order').focus({ preventScroll: true });
   } else if (b.matches('.shut')) {
     b.closest('.shelf').remove();
     app.querySelector('.kept')?.focus({ preventScroll: true });
