@@ -235,11 +235,11 @@ const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width
   + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
 const NEW = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'  // two cycling arrows cut out
   + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg>';
-// The order toggle shows the order in use: a clock, most recently used first; a sparkle, newest first.
-const USED = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/><circle cx="22" cy="22" r="10"/>'
-  + '<path d="M22 16.5V22l3.5 2.5"/></svg>';
-const NEWEST = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
-  + '<path d="M22 10.5C22.9 17.6 26.4 21.1 33.5 22 26.4 22.9 22.9 26.4 22 33.5 21.1 26.4 17.6 22.9 10.5 22 17.6 21.1 21.1 17.6 22 10.5Z"/></svg>';
+// The order switch: a clock (most recently used first) and a sparkle (newest first) side by side, the knob under the one in use.
+const ORDER = byNew => '<svg viewBox="0 0 72 36" aria-hidden="true"><rect class="trk" x="1" y="1" width="70" height="34" rx="10"/>'
+  + `<rect class="knob" x="${byNew ? 37 : 3}" y="3" width="32" height="30" rx="8"/>`
+  + '<g class="used"><circle cx="19" cy="18" r="8"/><path d="M19 13.5V18l3 2"/></g>'
+  + '<g class="newest"><path d="M53 9C53.7 14.7 56.3 17.3 62 18 56.3 18.7 53.7 21.3 53 27 52.3 21.3 49.7 18.7 44 18 49.7 17.3 52.3 14.7 53 9Z"/></g></svg>';
 // Over the cards: a new schedule (the same button as under the squares), the order toggle and the close. Each card opens its schedule, and
 // its share button copies that schedule's link, flashing Copied to Clipboard in place of the title.
 function openShelf() {
@@ -251,7 +251,7 @@ function openShelf() {
   const byNew = localStorage.getItem(SORT) === 'new', list = shelf();
   if (byNew) list.sort((a, b) => (b[2] || 0) - (a[2] || 0));
   v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button>`
-    + `<button class="order" aria-label="${byNew ? 'Newest first' : 'Recently used first'}">${byNew ? NEWEST : USED}</button>`
+    + `<button class="order" aria-label="Newest first" aria-pressed="${byNew}">${ORDER(byNew)}</button>`
     + `<button class="shut" aria-label="Close">${svg('x')}</button></div>`
     + list.map(([s, t]) => {
       const { bg, wk0, ink, line } = paint(s).THEME, name = t ? t.replace(/&/g, '&amp;') : 'Schedule';
