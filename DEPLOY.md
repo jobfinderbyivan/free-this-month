@@ -7,7 +7,7 @@ This site's record: `...\website-deployments\sites\windthorndevelopment-whenrufr
 
 ## 1. Railway (owner clicks)
 
-1. New Service -> GitHub Repo -> `jobfinderbyivan/free-this-month`. It builds the root `Dockerfile`; a failed build is a failed test.
+1. New Service -> GitHub Repo -> `jobfinderbyivan/when-r-u-free`. It builds the root `Dockerfile`; a failed build is a failed test.
 2. Settings -> Deploy -> Healthcheck Path `/health`. Serverless off.
 3. Settings -> Volumes -> New Volume at `/app/data`, before anyone shares a link: every schedule is one SQLite file there.
 4. Generate Domain, open `/health`: `{"ok": true, "commit": "<git rev-parse --short=7 HEAD>", ...}`.
