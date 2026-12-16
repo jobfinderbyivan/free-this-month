@@ -1,4 +1,4 @@
-# When R U Free — research (2026-12-05)
+# Free This Month — research (2026-12-05)
 
 Labels: `[cited]` link opened this session, `[calculated]` working shown, `[judgment]` my call. Sources are numbered S1.. at the bottom, each with its check date. Vendor blogs are marked as such.
 

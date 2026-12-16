@@ -1,4 +1,4 @@
-# When R U Free
+# Free This Month
 
 Wordless availability picker, one week at a time, up to four weeks. Spec: `Project title - let's find a time.md` in this folder (vault only, not in git).
 Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py` (http://localhost:8000).
@@ -15,14 +15,14 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 
 | Date | Decision | Why | From |
 |---|---|---|---|
-| 2026-12-05 | Name "When R U Free"; no text on screen but days, dates and the name field; lettering drawn in code, no existing font | | owner, in chat |
+| 2026-12-05 | (The name superseded 2026-12-15, below: Free This Month.) Name "When R U Free"; no text on screen but days, dates and the name field; lettering drawn in code, no existing font | | owner, in chat |
 | 2026-12-05 | Standard-library Python + SQLite on a Railway volume, instead of the spec's Rust, axum and PostgreSQL | No Rust or C toolchain on this PC; house pattern (Interface Eras); one service, no database service: lowest cost | agent, under the owner's "smartest, simplest, low cost-to-host" |
 | 2026-12-05 | Icon math in one JS module that the web and the later app shells share | Same code means identical colours by construction | agent |
 | 2026-12-05 | No home screen or footer: `/` opens a new chart | The home button and footer link were words | agent, from the owner's no-text rule |
 | 2026-12-05 | Weekdays as two letters (MO TU WE TH FR SA SU) | "Just the words of the Days"; single letters repeat T and S | agent |
 | 2026-12-05 | Lowercase draws as small caps; accents draw; letters outside A-Z draw as a diamond | The app's own lettering must draw whatever is typed | agent |
 | 2026-12-05 | The browser picks the 10-character slug | The share sheet must open inside the tap, before any network wait | agent |
-| 2026-12-05 | Subdomain `whenrufree.windthorndevelopment.com` | Follows the new name | agent; owner to confirm |
+| 2026-12-05 | (Superseded 2026-12-15, below.) Subdomain `whenrufree.windthorndevelopment.com` | Follows the new name | agent; owner to confirm |
 | 2026-12-05 | Private repo `jobfinderbyivan/when-r-u-free`, pushed | | owner, in chat ("Yes") |
 | 2026-12-05 | Apps: Tauri 2 recommended, not started (superseded 2026-12-10, below: started, Android first) | `RESEARCH.md` section 3; needs a Mac, an Apple Team ID and an Android signing key | agent; owner to confirm |
 | 2026-12-06 | Days cycle tentative (default, blank) -> yes (tick, mild green) -> no (X, mild red); TENTATIVE flashes on the way back to blank | | owner, in chat |
@@ -98,6 +98,7 @@ Research: `RESEARCH.md`. Deploy: `DEPLOY.md`. Run locally: `py -3 server/app.py`
 | 2026-12-12 | Holding a card's title in the shelf (450 ms, then lifting the finger) writes that schedule's title there: the keyboard on a hidden input, the title in the dates' letters with our underscore after it. Only on schedules whose maker's row is on this device (the server is asked who the maker is, or the open schedule already knows); others' cards do nothing on a hold. Enter or a tap off it keeps it (the tap does nothing else, as for the other held views; Escape keeps it too, and a second Escape closes the shelf). The shelf entry changes in place (writing isn't using, so the order stays); the server gets the title and, if the schedule's link is its title, the link follows; if the title can't be saved (offline, say), the old one comes back. The open schedule's own card goes through its corner title, so both show it | | owner, in chat ("Make the titles in the schedule list view editable by holding down") |
 | 2026-12-12 | The title's tap and hold area is at least 44 by 44px (an invisible box round its letters, 10px out each side), so a one-letter title answers taps and holds like a long one; nothing on screen moves | A title of "1" was a 10.6 by 24.5px target, missed by a finger | owner, in chat ("one digit schedule name seems to not be responding to taps or holding down") |
 | 2026-12-12 | The shelf's order toggle is a switch: a pill outlined in the line colour holding a clock (most recently used first) and a sparkle (newest first) side by side, a knob in the day colour under the order in use with its icon cut out, the other icon in grey. A tap anywhere on it switches. Hidden label "Newest first", pressed or not | | owner, in chat ("The sorting button, make it look more like a sorting toggle") |
+| 2026-12-15 | The app is called Free This Month: the page title, the phone app's name (0.2.6), the server, the docs, and the planned subdomain, `freethismonth.windthorndevelopment.com`. What a device saves is now under `ftm` names (`ftm:<slug>`, `ftm-shelf`, `ftm-sort`, the offline cache `ftm`); anything saved under the old `wruf` names moves over once, the next time the page opens, so nobody loses their edit keys or shelf. Older rows here keep the old name as history | | owner, in chat ("When R U Free is taken. Change the ALL references of this app to: Free This Month"); the storage names and the move, agent |
 
 Spec section 5 defaults stand unconfirmed: digit 0 coloured, case and accents folded, spaces ignored, 12 o'clock clockwise,
 days only, summary row on, device-held edit token, 30-day expiry, light mode only.

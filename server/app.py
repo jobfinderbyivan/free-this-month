@@ -1,4 +1,4 @@
-"""When R U Free server: serves site/ and the schedules API. Standard library only.
+"""Free This Month server: serves site/ and the schedules API. Standard library only.
 
 Run:   py -3 server/app.py            (http://localhost:8000, set PORT to change)
 Data:  one SQLite file, DATA_DIR/free.db (default server/free.db; FREE_DB overrides).
@@ -158,7 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
         return (TRUST_PROXY and self.headers.get("X-Real-IP")) or self.client_address[0]
 
     def version_string(self):
-        return "whenrufree"
+        return "freethismonth"
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -439,5 +439,5 @@ def make_server(port=8000, host=None):
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
     srv = make_server(port)
-    print("When R U Free on http://localhost:%d  (data in %s)" % (port, DB_PATH))
+    print("Free This Month on http://localhost:%d  (data in %s)" % (port, DB_PATH))
     srv.serve_forever()

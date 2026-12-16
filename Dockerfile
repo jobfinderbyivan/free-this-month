@@ -1,4 +1,4 @@
-# When R U Free - production image. Railway builds this on every push to main.
+# Free This Month - production image. Railway builds this on every push to main.
 # Standard library only, so there is nothing to pip install.
 FROM python:3.12-slim
 

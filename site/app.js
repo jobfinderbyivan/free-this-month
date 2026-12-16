@@ -4,6 +4,13 @@ import { dust, wordsArt } from './namefont.js';
 
 const app = document.getElementById('app');
 
+// What this device saved under the old name's keys (`wruf`, until 2026-12-15: edit keys, the shelf and its order) moves over once.
+for (const k of Object.keys(localStorage)) if (/^wruf[:-]/.test(k)) {
+  const n = 'ftm' + k.slice(4);
+  if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k));
+  localStorage.removeItem(k);
+}
+
 // Colours, new at every load: the page in one random hue, dark and dull; the days and the names bright, from across the wheel.
 // Baked in: yes is always green and no always red, so open days take a hue well clear of both.
 // The colours come from the schedule's address, so everyone who opens a link sees what its maker saw: the page, the wheel and
@@ -92,7 +99,7 @@ const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
-const store = () => 'wruf:' + S.slug;
+const store = () => 'ftm:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkGone = false;  // made: on this page
 
 async function api(method, path, body, tok) {
@@ -224,8 +231,8 @@ async function setAlias(on) {
 }
 // The shelf: every schedule opened or made on this device (in the app too), most recently used first, with its title and when it
 // first came to this device. The bottom-left button shows them, each in its own page colour with its day colour, and its title
-// if it has one; a toggle there orders them by most recently used or newest (kept in localStorage `wruf-sort`).
-const SHELF = 'wruf-shelf', SORT = 'wruf-sort', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
+// if it has one; a toggle there orders them by most recently used or newest (kept in localStorage `ftm-sort`).
+const SHELF = 'ftm-shelf', SORT = 'ftm-sort', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
 function shelve(slug, title) {  // no title given: take it off
   const list = shelf(), was = list.find(e => e[0] === slug), rest = list.filter(e => e !== was);
   if (title !== undefined) rest.unshift([slug, title, was ? was[2] || 0 : Date.now()]);  // kept before the times were: 0, the oldest
@@ -288,7 +295,7 @@ sinput.addEventListener('blur', async () => {
 });
 app.addEventListener('pointerdown', e => {
   clearTimeout(cardHold);
-  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && JSON.parse(localStorage.getItem('wruf:' + s) || 'null');
+  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && JSON.parse(localStorage.getItem('ftm:' + s) || 'null');
   if (e.button || !mine || card) return;
   cardAt = [e.clientX, e.clientY];
   const maker = s === S.slug ? Promise.resolve(isMaker() && { title: S.title, alias: S.alias })
