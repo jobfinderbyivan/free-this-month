@@ -125,6 +125,21 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .shelf .tell path{fill:none;stroke:var(--b);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .shelf .it svg.t{flex:0 1 auto;min-width:0;max-width:100%;height:auto}
 .shelf .it.here{box-shadow:0 0 0 2px var(--ink)}
+.shelf .work{display:flex;flex-direction:column;gap:10px;flex:none;width:min(100%, 320px);margin-top:14px;padding:0 6px}  /* work days, under the cards */
+.wicon{width:26px;height:26px;color:var(--mute)}
+.wicon>rect:first-child{fill:currentColor}
+.wicon :is(.cut,path){fill:none;stroke:var(--bg);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}  /* the briefcase cut out */
+.wdays{display:flex;justify-content:space-between;gap:5px}
+.wday{position:relative;display:grid;place-items:center;flex:1;max-width:40px;aspect-ratio:1;border-radius:6px;box-shadow:inset 0 0 0 2px var(--line);color:var(--mute);font-size:10px}
+.wday svg.t{stroke-width:2.6}
+.wday.we{color:var(--we)}
+.wday.we svg.t{stroke-width:3.3}
+.wday[aria-pressed=true]{background:var(--wk0);box-shadow:none}
+.wday[aria-pressed=true] svg.t path{stroke:var(--bg)}  /* a work day: filled like a day, its letters cut out */
+.bag{position:absolute;inset:0;display:none;width:100%;height:100%;pointer-events:none}  /* a tiny briefcase cut out of the top right corner */
+.bag rect{fill:var(--bg)}
+.bag path{fill:none;stroke:var(--bg);stroke-width:1.3;stroke-linejoin:round}
+:is(.c.work,.wday[aria-pressed=true])>.bag{display:block}
 
 /* The candle's delete menu (held): a lit firecracker; tapped, Confirm; confirmed, it goes off */
 .boom-menu{position:absolute;top:68px;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:7;display:flex;align-items:center;gap:6px;padding:4px;border-radius:12px;background:var(--ink)}

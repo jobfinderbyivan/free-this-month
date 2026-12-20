@@ -242,6 +242,21 @@ const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width
   + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
 const NEW = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'  // two cycling arrows cut out
   + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg>';
+// Work days: weekdays this device marks as work, chosen under the shelf's cards (kept in localStorage `ftm-work`, getDay numbers).
+// My squares on those weekdays carry a tiny briefcase cut out of their top right corner, in every schedule; nobody else sees it.
+const WORK = 'ftm-work', workDays = () => new Set(JSON.parse(localStorage.getItem(WORK) || '[]'));
+const BAG = '<svg class="bag" viewBox="0 0 44 44" aria-hidden="true"><rect x="30" y="7.2" width="10" height="6.6" rx="1.3"/><path d="M33.2 7.4V5.6h3.6v1.8"/></svg>';
+const CASE = '<svg class="wicon" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="6"/>'  // the briefcase cut out of a square (owner's pick, 2026-12-18)
+  + '<rect class="cut" x="11" y="17" width="22" height="15" rx="2.5"/><path d="M18 17v-3.2h8V17M11 23.5h22M22 22v3"/></svg>';
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'long' }), WORK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+function markWork() {
+  const w = workDays();
+  app.querySelectorAll('.c.ed').forEach(c => {
+    const col = cols[c.dataset.i], on = w.has(col.g);
+    c.classList.toggle('work', on);
+    c.setAttribute('aria-label', col.label + (on ? ', work day' : ''));
+  });
+}
 // The order switch: a clock (most recently used first) and a sparkle (newest first) side by side, the knob under the one in use.
 const ORDER = byNew => '<svg viewBox="0 0 72 36" aria-hidden="true"><rect class="trk" x="1" y="1" width="70" height="34" rx="10"/>'
   + `<rect class="knob" x="${byNew ? 37 : 3}" y="3" width="32" height="30" rx="8"/>`
@@ -264,7 +279,9 @@ function openShelf() {
       const { bg, wk0, ink, line } = paint(s).THEME, name = t ? t.replace(/&/g, '&amp;') : 'Schedule';
       return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
         + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
-    }).join('');
+    }).join('')
+    + `<div class="work" role="group" aria-label="Work days">${CASE}<div class="wdays">` + WORK_ORDER.map(g => `<button class="wday${g % 6 ? '' : ' we'}" data-g="${g}" `
+      + `aria-pressed="${workDays().has(g)}" aria-label="${WEEKDAY.format(new Date(2026, 0, 4 + g))}">${text(DAYS[g])}${BAG}</button>`).join('') + '</div></div>';
   app.append(v);
   v.querySelector('.shut').focus({ preventScroll: true });
 }
@@ -382,12 +399,12 @@ async function render() {
   const n = S.days;
   cols = Array.from({ length: n }, (_, i) => {
     const [y, m, dd] = S.start.split('-').map(Number), d = new Date(y, m - 1, dd + i);
-    return { i, w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d), today: iso(d) === iso(new Date()) };
+    return { i, g: d.getDay(), w: i / 7 | 0, we: d.getDay() % 6 === 0, wd: DAYS[d.getDay()], dn: d.getDate(), label: fmt.format(d), today: iso(d) === iso(new Date()) };
   });
   const cells = (mask, no, ed, name, who) => {
     const sl = slots(name), col = name && nameColour(name);
     return cols.map(c => {
-      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = MK + inSquare(sl[c.i % 7], col);
+      const d = day(mask, no, c.i), cls = `c${d ? ' ' + d : ''}${ed ? ' ed' : ''}`, inner = MK + inSquare(sl[c.i % 7], col) + (ed ? BAG : '');
       return ed ? `<button class="${cls}" data-i="${c.i}" data-w="${c.w}" aria-pressed="${ARIA[d]}" aria-label="${c.label}">${inner}</button>`
         : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${who}, ${c.label}">${inner}</div>`;
     }).join('');
@@ -406,6 +423,7 @@ async function render() {
   showTitle();
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
+  markWork();
   sync();
   placeFuse();
 }
@@ -973,6 +991,12 @@ app.addEventListener('click', async e => {
     b.closest('.shelf').remove();
     openShelf();
     app.querySelector('.shelf .order').focus({ preventScroll: true });
+  } else if (b.matches('.wday')) {
+    const w = workDays(), g = +b.dataset.g, on = !w.has(g);
+    on ? w.add(g) : w.delete(g);
+    localStorage.setItem(WORK, JSON.stringify([...w]));
+    b.setAttribute('aria-pressed', on);
+    markWork();
   } else if (b.matches('.shut')) {
     b.closest('.shelf').remove();
     app.querySelector('.kept')?.focus({ preventScroll: true });
