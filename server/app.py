@@ -401,18 +401,17 @@ class Handler(SimpleHTTPRequestHandler):
         now, tok = int(time.time()), new_tok(obj)
         with db(True) as con:
             expire(con)
-            again = self.again(con, slug, tok, row, now)
-            if again:
-                return self.reply(201, {"slug": slug, "id": again, "tok": tok})
-            if con.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
-                return self.reply(503, {"error": "full"})
-            if con.execute("SELECT 1 FROM schedules WHERE slug=? OR alias=? COLLATE NOCASE", (slug, slug)).fetchone():
-                return self.reply(409, {"error": "taken"})
-            con.execute("INSERT INTO schedules(slug,start,days,created) VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
-            cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
-                              (slug, *row, sha(tok), now, now))
-            con.execute("UPDATE schedules SET maker=? WHERE slug=?", (cur.lastrowid, slug))
-        self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})
+            rid = self.again(con, slug, tok, row, now)
+            if not rid:
+                if con.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
+                    return self.reply(503, {"error": "full"})
+                if con.execute("SELECT 1 FROM schedules WHERE slug=? OR alias=? COLLATE NOCASE", (slug, slug)).fetchone():
+                    return self.reply(409, {"error": "taken"})
+                con.execute("INSERT INTO schedules(slug,start,days,created) VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
+                rid = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
+                                  (slug, *row, sha(tok), now, now)).lastrowid
+                con.execute("UPDATE schedules SET maker=? WHERE slug=?", (rid, slug))
+        self.reply(201, {"slug": slug, "id": rid, "tok": tok})  # only once committed, so a read straight after sees it
 
     def again(self, con, slug, tok, row, now):
         """The id of the row this token already made here (its answer was lost), brought up to date; else None."""
@@ -430,15 +429,14 @@ class Handler(SimpleHTTPRequestHandler):
             row = self.fields(obj, s[0])
             if not row:
                 return
-            again = self.again(con, slug, tok, row, now)
-            if again:
-                return self.reply(201, {"id": again, "tok": tok})
-            if con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (slug,)).fetchone()[0] >= MAX_PEOPLE:
-                return self.reply(409, {"error": "full"})
-            cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
-                              (slug, *row, sha(tok), now, now))
-            hand_over(con, slug)  # joining a schedule everyone has left makes you its maker
-        self.reply(201, {"id": cur.lastrowid, "tok": tok})
+            rid = self.again(con, slug, tok, row, now)
+            if not rid:
+                if con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (slug,)).fetchone()[0] >= MAX_PEOPLE:
+                    return self.reply(409, {"error": "full"})
+                rid = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
+                                  (slug, *row, sha(tok), now, now)).lastrowid
+                hand_over(con, slug)  # joining a schedule everyone has left makes you its maker
+        self.reply(201, {"id": rid, "tok": tok})  # only once committed
 
     def owned(self, con, slug, rid):
         """The schedule's length if the Edit-Token header owns this row, else None (and the reply is sent)."""
