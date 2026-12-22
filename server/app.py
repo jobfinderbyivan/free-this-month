@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS people_slug ON people(slug, id);
 """
 
 
-_tidied = 0.0
+_tidied = float("-inf")  # not 0: on Linux the monotonic clock counts from boot, and a fresh machine is under a minute old
 
 
 @contextmanager

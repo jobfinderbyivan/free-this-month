@@ -303,7 +303,7 @@ class Api(unittest.TestCase):
         _, live = self.create()
         with sqlite3.connect(app.DB_PATH) as con:
             con.execute("UPDATE schedules SET fuse=59, doom=? WHERE slug=?", (int(time.time()) - 1, dead["slug"]))
-        app._tidied = 0
+        app._tidied = float("-inf")
         self.json("PUT", "/api/schedules/%s/rows/%d" % (live["slug"], live["id"]), {"name": "M", "mask": 1}, {"Edit-Token": live["tok"]})
         with sqlite3.connect(app.DB_PATH) as con:  # deleted, not just hidden: the names and days with it
             self.assertEqual(con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (dead["slug"],)).fetchone()[0], 0)
