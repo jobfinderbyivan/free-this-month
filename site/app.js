@@ -1,4 +1,5 @@
-import { segments, stops, clean, normalize, charColor, SUBS, hex } from './icon.js';
+import { segments, stops, clean, normalize, charColor, SUBS } from './icon.js';
+import { prng, ok, paint, slots, day, NEXT, iso, best, weeksShown } from './logic.js';
 import { text, letters } from './glyphs.js';
 import { dust, wordsArt } from './namefont.js';
 
@@ -18,32 +19,8 @@ for (const k of Object.keys(localStorage)) if (/^wruf[:-]/.test(k)) {
 // A schedule's slug stays its id and its seed even when its maker gives it a name-address (its title as its link), so a page
 // opened by a name-address looks its slug up first.
 const AT = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : '';
-let first = AT && await fetch('/api/schedules/' + AT).then(r => r.ok ? r.json() : r.status, () => 0);  // load() takes it
+let first = AT && await fetch('/api/schedules/' + AT).then(r => r.ok ? r.json() : r.status).catch(() => 0);  // load() takes it
 let SEED = first?.slug || (/^[A-Za-z0-9]{10}$/.test(AT) ? AT : slug());
-const hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };  // FNV-1a
-const prng = s => {  // mulberry32: the same numbers from the same seed, in every browser
-  let a = hash(s);
-  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-};
-const GREEN = 145, RED = 27, apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
-const ok = (l, c, h) => '#' + hex([l, c, h * Math.PI / 180]);  // OKLCH, hue in degrees; out-of-range colours are clipped
-function paint(seed) {  // a schedule's colours from its slug; rnd goes on to the wheel's
-  const R = prng(seed), rnd = (a, b) => a + R() * (b - a);
-  let O;
-  do O = rnd(0, 360); while (apart(O, GREEN) < 50 || apart(O, RED) < 50);
-  const H = O + 180;
-  return { rnd, O, THEME: {
-  bg: ok(rnd(.2, .26), rnd(.02, .045), H),    // the page
-  line: ok(rnd(.36, .4), rnd(.03, .055), H),  // tally tracks, the name line
-  dim: ok(rnd(.54, .6), rnd(.04, .07), H),    // tally fill, dots
-  mute: ok(rnd(.76, .82), rnd(.03, .06), H),  // weekday letters, quiet icons
-  ink: ok(rnd(.9, .95), rnd(.01, .03), H),    // dates, buttons, outlines
-  wk0: ok(rnd(.74, .8), rnd(.12, .15), O),    // a day not answered yet
-  yes: ok(.82, .19, GREEN),
-  no: ok(.66, .21, RED),
-  we: ok(.8, .16, O),                         // SA and SU
-  } };
-}
 const { rnd, O, THEME } = paint(SEED);
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
 document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME.bg);
@@ -63,6 +40,7 @@ const ICON = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   x: '<path d="M7 7l10 10M17 7 7 17"/>',
 };
+const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
 const svg = k => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 // Today's column: a pin over a caret pointing down at its date, and a caret pointing up from under its last square, like a picker.
 const TODAY = '<span class="td top" aria-hidden="true"><svg class="pin" viewBox="0 0 14 14"><path d="M7 13.5C3.5 9.5 2 7.5 2 5.3a5 5 0 0 1 10 0c0 2.2-1.5 4.2-5 8.2z"/>'
@@ -75,10 +53,6 @@ const MK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path class="
 // all in one colour, one of the wheel's: names are ranked by the hue of their letters' average colour (in OKLab) against all
 // the wheel's names, and each eighth goes to a wedge in hue order, so every wedge has its names and a name from the wheel wears
 // the wedge it came from.
-const slots = name => {
-  const ch = [...normalize(name || '')], per = Math.ceil(ch.length / 7) || 1;
-  return Array.from({ length: 7 }, (_, j) => ch.slice(j * per, j * per + per).join('').trim());
-};
 const mean = n => { const ls = [...n].filter(ch => ch.trim()).map(ch => lab(letterLch(ch))); return [0, 1, 2].map(k => ls.reduce((s, v) => s + v[k], 0) / ls.length); };
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const hueOf = n => { const [, a, b] = mean(n); return ((Math.atan2(b, a) * 180 / Math.PI - O) % 360 + 540) % 360 - 180; };
@@ -91,10 +65,7 @@ const inSquare = (s, col) => {
   const [ls] = letters(s), mid = (Math.min(...ls.map(l => l[1])) + Math.max(...ls.map(l => l[1] + 10 * l[3]))) / 2;
   return `<span class="lt n${Math.min([...s].length, 3)}" style="translate:0 ${((4.25 - mid) / 10).toFixed(3)}em">${text(s, () => col)}</span>`;
 };
-// A day is tentative (in neither mask), yes (bit in `mask`) or no (bit in `no`). A tap moves it one step round.
-const day = (mask, no, i) => mask >> i & 1 ? 'yes' : no >> i & 1 ? 'no' : '';
-const NEXT = { '': 'yes', yes: 'no', no: '' }, ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
-const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('-');
+const ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
 
 // One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
@@ -103,8 +74,9 @@ const store = () => 'ftm:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkGone = false;  // made: on this page
 
 async function api(method, path, body, tok) {
-  const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body),
+  const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body), keepalive: true,
     headers: { 'Content-Type': 'application/json', ...(tok && { 'Edit-Token': tok }) } });
+  if (r.status === 400 || r.status >= 500) self.report?.('api', `${method} ${r.status} ${(await r.json().catch(() => ({}))).error || ''}`, '/api/schedules' + path);
   if (!r.ok) throw r.status;
   return r.json();
 }
@@ -165,9 +137,10 @@ function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
   const on = document.activeElement === tinput, m = isMaker(), has = !!S.title.trim();
+  tinput.disabled = !m;  // only the maker writes it
   const us = '<i class="us"></i>', pen = `<button class="pen" aria-label="Title">${PEN}${on && !S.title ? us : ''}</button>`;  // empty: the underscore under the quill
   const link = `<button class="alias${S.alias ? ' on' : ''}${has ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>`;
-  const tx = `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${S.title.replace(/&/g, '&amp;')}"` : ''}>`
+  const tx = `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${esc(S.title)}"` : ''}>`
     + `${text(S.title)}${on && S.title ? us : ''}</span>`;
   el.innerHTML = on ? (S.title ? '' : pen) + tx + (m ? link : '')  // writing: the quill goes with the first letter
     : !has ? (m ? pen : '')
@@ -276,7 +249,7 @@ function openShelf() {
     + `<button class="order" aria-label="Newest first" aria-pressed="${byNew}">${ORDER(byNew)}</button>`
     + `<button class="shut" aria-label="Close">${svg('x')}</button></div>`
     + list.map(([s, t]) => {
-      const { bg, wk0, ink, line } = paint(s).THEME, name = t ? t.replace(/&/g, '&amp;') : 'Schedule';
+      const { bg, wk0, ink, line } = paint(s).THEME, name = t ? esc(t) : 'Schedule';
       return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
         + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
     }).join('')
@@ -316,10 +289,10 @@ app.addEventListener('pointerdown', e => {
   if (e.button || !mine || card) return;
   cardAt = [e.clientX, e.clientY];
   const maker = s === S.slug ? Promise.resolve(isMaker() && { title: S.title, alias: S.alias })
-    : api('GET', '/' + s).then(d => d.rows[0]?.id === mine.id && d, () => null);  // the first row is the maker's
+    : api('GET', '/' + s).then(d => d.maker === mine.id && d, () => null);
   cardHold = setTimeout(async () => {
     const d = await maker;
-    if (!d || !a.isConnected || card) return;
+    if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the maker check was on its way: no hold
     card = { a, s, tok: mine.tok, alias: d.alias, was: d.title || '', held: true };
     sinput.value = card.was;
     drawCard();
@@ -370,21 +343,23 @@ function showName(leaving) {
 }
 
 async function load() {
+  await saveQ;  // a save on its way lands first, so this read can't undo it
   const d = first || await api('GET', '/' + S.slug).catch(e => e);
   first = 0;
   if (d === 404) return shelve(S.slug), location.replace('/');
   if (!d?.rows) return;  // offline, with no copy of this schedule yet (sw.js keeps one of every schedule opened)
+  if (d.slug !== S.slug) return location.reload();  // opened by a name-address the first look-up missed: again, with its colours
   S.start = d.start;
   S.days = d.days;
-  [S.maker, S.fuse, S.endAt] = [d.rows[0]?.id, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the first row is the maker's
+  [S.maker, S.fuse, S.endAt] = [d.maker, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the maker's row id (null if they left)
   if (document.activeElement !== tinput) [S.title, S.alias, tinput.value] = [d.title || '', d.alias || null, d.title || ''];
   goTo();  // the address bar shows the name-address while there is one
   shelve(S.slug, S.title);
   S.mine = JSON.parse(localStorage.getItem(store()) || 'null');
   const me = S.mine && d.rows.find(r => r.id === S.mine.id);
-  if (S.mine && !me) forget();
+  if (S.mine && !me) S.mine = null;  // not in this copy (an old one, or a race with joining): the key stays for the next
   S.rows = d.rows.filter(r => r !== me);
-  if (me) [S.name, S.mask, S.no, input.value] = [me.name, me.mask, me.no || 0, me.name];
+  if (me) [S.name, S.mask, S.no, input.value, named] = [me.name, me.mask, me.no || 0, me.name, me.name];
   if (me && S.mine.pend) ({ name: S.name, mask: S.mask, no: S.no } = S.mine.pend, input.value = S.name);  // changed offline, not sent yet
   render();
   if (me && S.mine.pend) saveMine();
@@ -409,17 +384,17 @@ async function render() {
         : `<div class="${cls}" data-w="${c.w}" role="checkbox" aria-readonly="true" aria-checked="${ARIA[d]}" aria-label="${who}, ${c.label}">${inner}</div>`;
     }).join('');
   };
-  const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');  // the server allows none of " <, but still
   let h = cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${c.today ? TODAY : ''}${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
   for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
   h += cells(S.mask, S.no, true, S.name);
   h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');  // always, so nothing below moves
+  const shelfOpen = app.querySelector('.shelf');
   app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
     + `<button class="anew" aria-label="New schedule">${NEW}</button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
     + '<div class="ttl"></div>';
-  app.append(input, tinput);
+  app.append(input, tinput, ...(shelfOpen ? [shelfOpen] : []));  // an open shelf stays open (back from pasting a link)
   showTitle();
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
@@ -451,7 +426,7 @@ function candle(k) {
 function placeFuse() {
   clearTimeout(fuseT);
   const ms = S.fuse && S.endAt - Date.now();
-  if (ms && ms < 2 ** 31 - 1) fuseT = setTimeout(load, Math.max(0, ms) + 300);  // shortcut: a page open over 24 days won't see it go; coming back to it will
+  if (ms && ms < 2 ** 31 - 1) fuseT = setTimeout(() => navigator.onLine && load(), Math.max(0, ms) + 300);  // shortcut: a page open over 24 days won't see it go; coming back to it will
   const maker = !!S.slug && S.mine?.id === S.maker, k = Math.max(0, FUSES.indexOf(S.fuse));
   let el = app.querySelector('.fuse');
   if (!maker && !S.fuse) return el?.remove();
@@ -552,7 +527,7 @@ function sync() {
   app.querySelector('.roll').classList.toggle('call', !named);  // no name yet: the wheel wiggles now and then to be tapped
   // Dots for every week with a mark in it and the week in view; one more for keyboards, hidden until it has focus.
   const marks = S.rows.reduce((a, r) => a | r.mask | (r.no || 0), S.mask | S.no);
-  const shown = Math.max(marks ? ((31 - Math.clz32(marks)) / 7 | 0) + 1 : 1, S.week + 1), dots = app.querySelector('.dots');
+  const shown = weeksShown(marks, S.week), dots = app.querySelector('.dots');
   const f = document.activeElement?.dataset?.week;
   dots.classList.toggle('quiet', shown < 2);
   dots.innerHTML = Array.from({ length: Math.min(S.days / 7, shown + 1) }, (_, w) =>
@@ -560,12 +535,11 @@ function sync() {
   if (f) dots.querySelector(`[data-week="${f}"]`)?.focus();
   const tally = (all, mine) => cols.map(c => S.rows.filter(r => all(r) >> c.i & 1).length + (mine >> c.i & 1));
   const count = tally(r => r.mask, S.mask), nos = tally(r => r.no || 0, S.no);
-  const top = Math.max(...count), total = S.rows.length + 1;
-  const least = Math.min(...nos.filter((_, i) => count[i] === top));  // among the most-yes days, the fewest no
+  const total = S.rows.length + 1, top = best(count, nos);
   app.querySelectorAll('.s').forEach(s => {
-    const i = s.dataset.i, k = count[i];
-    s.style.setProperty('--f', k / total);
-    s.classList.toggle('best', k > 0 && k === top && nos[i] === least);
+    const i = s.dataset.i;
+    s.style.setProperty('--f', count[i] / total);
+    s.classList.toggle('best', top[i]);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
   go.dataset.act = S.mine ? '' : S.slug ? (ready ? 'save' : '') : normalize(S.name) && !making && document.activeElement !== input ? 'create' : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
@@ -584,13 +558,18 @@ function changed() {
   }
 }
 
-async function saveMine() {
+let saveQ = Promise.resolve(), named = '';  // named: my name as the server has it, used while the field is emptied
+function saveMine() {  // one at a time, in order, so an older save never lands after a newer one
   timer = null;
-  const name = normalize(S.name);
-  if (!name) return;
+  return saveQ = saveQ.then(send).catch(e => self.report?.('save', e));  // a fault here never stops the saves after it
+}
+async function send() {
+  const name = normalize(S.name) || named;
+  if (!name || !S.mine) return;
   const row = { name, mask: S.mask, no: S.no }, mine = S.mine, keep = () => localStorage.setItem(store(), JSON.stringify(mine));
   try {
     await api('PUT', `/${S.slug}/rows/${mine.id}`, row, mine.tok);
+    named = name;
     if (mine.pend) delete mine.pend, keep();
   } catch (e) {
     if (e === 403 || e === 404) { forget(); load(); return; }
@@ -600,7 +579,7 @@ async function saveMine() {
   }
 }
 // The connection is back (an event, not a timer): send what was changed offline, or make the schedule that couldn't be made.
-addEventListener('online', () => (!S.slug || S.mine?.pend) && changed());
+addEventListener('online', () => !S.slug || S.mine?.pend ? changed() : !timer && load());  // and others' rows, or a page that couldn't load
 
 function oops() {
   const go = app.querySelector('.go');
@@ -635,9 +614,13 @@ const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out s
 function drawLink(b) {
   b.innerHTML = '<canvas aria-hidden="true"></canvas>';
   const fit = app.clientWidth - 40, form = made ? wordsArt(location.host + location.pathname, 11, fit) : shareArt();
-  b.blow = dust(b.firstChild, form, wordsArt('Copied to Clipboard', 11, fit), copyLink,
+  b.blow = dust(b.firstChild, form, wordsArt('Copied to Clipboard', 11, fit), () => copyLink().then(c => (linkGone ||= c, c)),
     matchMedia('(prefers-reduced-motion: reduce)').matches, () => { linkGone = true; b.remove(); });
 }
+
+// This page's edit token, made here: if an answer to making the schedule or joining it is lost, the retry sends the same one
+// and the server hands back the row it already made, rather than leaving one nobody can edit.
+const TOK = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_');
 
 function slug() {
   const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -648,10 +631,11 @@ function slug() {
 
 // A new schedule gets its link the moment the wheel gives it a name, with no tap.
 async function create() {
+  if (making) return;
   making = true;
   const s = SEED, sent = [S.name, S.mask, S.no];
   try {
-    const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no });
+    const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no, tok: TOK });
     S.slug = s;
     made = true;
     S.mine = { id: r.id, tok: r.tok };
@@ -673,9 +657,11 @@ async function act(go) {
   const kind = go.dataset.act;
   if (kind === 'create') return create();
   go.disabled = true;
+  const sent = [S.name, S.mask, S.no];
   try {
-    const r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no });
+    const r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no, tok: TOK });
     S.mine = { id: r.id, tok: r.tok };
+    if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) S.mine.pend = { name: normalize(S.name), mask: S.mask, no: S.no };  // tapped on the way: load() sends it
     localStorage.setItem(store(), JSON.stringify(S.mine));
     await load();
   } catch {
@@ -1038,7 +1024,7 @@ app.addEventListener('click', async e => {
     b.blow?.(e.clientX, e.clientY);  // inside the click, so every browser lets it copy
   } else if (b.matches('.x')) {
     xDown = false;
-    await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok).catch(() => {});
+    try { await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok); } catch (e) { if (e !== 404) return; }  // kept till it's gone
     forget();
     [S.name, S.mask, S.no, input.value] = ['', 0, 0, ''];
     load();
@@ -1050,8 +1036,9 @@ let commit = null;
 const live = () => fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
 live().then(c => commit = c);
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) return;
+  if (document.hidden) return timer && (clearTimeout(timer), saveMine());  // leaving: a change still waiting goes now (keepalive)
   const c = await live();
+  await saveQ;
   if (c && commit && c !== commit && !timer && !making && (S.mine || !(S.mask || S.no))) return location.reload();
   commit ||= c;
   if (S.slug && !timer) load();
@@ -1072,5 +1059,8 @@ async function palette() {
 navigator.serviceWorker?.register('/sw.js');  // offline: sw.js
 const path = location.pathname;
 if (path === '/palette') palette();
-else if (path.startsWith('/s/')) { S.slug = SEED; load(); }
+else if (path.startsWith('/s/')) {
+  if (first?.slug || first === 404 || /^[A-Za-z0-9]{10}$/.test(AT)) S.slug = SEED, load();
+  else for (const ev of ['online', 'visibilitychange']) addEventListener(ev, () => !document.hidden && location.reload());  // try again then
+}
 else render();

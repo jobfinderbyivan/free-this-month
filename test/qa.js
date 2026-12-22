@@ -1,0 +1,169 @@
+// QA: drives the real page in the frame the way a person would, and checks what the server stored after each step.
+// Run all of it with `py -3 test/qa.py` (a fresh server and database, headless Edge), or open /qa on a server started with QA=1.
+// Waits are event-driven: a step waits for the frame's page to change or for its own request to finish, never on a timer;
+// the only timers are each wait's deadline.
+const F = document.getElementById('app'), out = document.getElementById('result'), bus = new EventTarget();
+const tick = () => bus.dispatchEvent(new Event('tick'));
+let W, D, reqs = [], errors = [], loads = 0;
+
+F.addEventListener('load', () => {  // every page the frame loads, the app's own navigations included
+  W = F.contentWindow;
+  D = F.contentDocument;
+  loads++;
+  new W.MutationObserver(tick).observe(D, { subtree: true, childList: true, attributes: true, characterData: true });
+  const f = W.fetch.bind(W);  // the page's api() looks fetch up at each call, so this sees every request made from here on
+  W.fetch = async (u, o = {}) => {
+    const r = { m: o.method || 'GET', u: String(u), s: 0 };
+    try { const res = await f(u, o); r.s = res.status; return res; } finally { reqs.push(r); tick(); }
+  };
+  W.addEventListener('error', e => errors.push(e.message));
+  W.addEventListener('unhandledrejection', e => errors.push('unhandled rejection: ' + (e.reason?.message ?? e.reason)));
+  tick();
+});
+
+function until(cond, what, ms = 20000) {
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => { bus.removeEventListener('tick', check); no(new Error('timed out waiting for ' + what)); }, ms);
+    function check() {
+      let v;
+      try { v = cond(); } catch { return; }
+      if (v) { clearTimeout(t); bus.removeEventListener('tick', check); ok(v); }
+    }
+    bus.addEventListener('tick', check);
+    check();
+  });
+}
+const $ = s => D.querySelector(s), $$ = s => [...D.querySelectorAll(s)];
+const day = i => $(`.grid:not(.ghost) .c.ed[data-i="${i}"]`);
+const open = async url => { const n = loads; F.src = url; await until(() => loads > n && $('.roll'), 'the page at ' + url); };
+const sent = async (m, part, from) => until(() => reqs.slice(from).find(r => r.m === m && r.u.includes(part) && r.s), `${m} ${part}`);
+const slugNow = () => W.location.pathname.match(/^\/s\/([A-Za-z0-9]{10})$/)?.[1];
+const get = async s => { const r = await fetch('/api/schedules/' + s, { cache: 'no-store' }); return r.ok ? r.json() : r.status; };
+const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
+async function tap(el, part) {  // a keyboard-style click, the path the page takes for buttons without a pointer; wait for its save
+  const from = reqs.length;
+  el.click();
+  if (part) return sent(part[0], part[1], from);
+}
+
+const results = [];
+let slug, maker;
+const steps = [
+  ['a new page opens with the wheel and seven days of mine', async () => {
+    await open('/');
+    eq($$('.grid:not(.ghost) .c.ed').length, 28, 'my squares, four weeks');
+  }],
+  ['the wheel gives a name and that alone makes the schedule', async () => {
+    const from = reqs.length;
+    $('.roll').click();
+    await sent('POST', '/api/schedules', from);
+    slug = await until(slugNow, 'the address to become /s/<code>');
+    maker = JSON.parse(localStorage.getItem('ftm:' + slug));
+    if (!maker?.tok) throw new Error('no edit key kept for ' + slug);
+    const d = await get(slug);
+    eq(d.rows.length, 1, 'rows');
+    eq(d.rows[0].id, maker.id, 'the maker is the first row');
+    await until(() => $('.c.ed .lt svg'), 'the name drawn in my squares');
+  }],
+  ['tapping a day cycles yes, no, tentative, and each is saved', async () => {
+    const want = [['yes', 2, 0], ['no', 0, 2], ['', 0, 0]];
+    for (const [cls, mask, no] of want) {
+      await tap(day(1), ['PUT', `/rows/${maker.id}`]);
+      eq(day(1).className.includes('yes') ? 'yes' : day(1).className.includes('no') ? 'no' : '', cls, 'the square');
+      const r = (await get(slug)).rows[0];
+      eq([r.mask, r.no], [mask, no], 'stored yes/no masks');
+    }
+  }],
+  ['a mark survives a reload, and the row is still mine', async () => {
+    await tap(day(3), ['PUT', `/rows/${maker.id}`]);
+    await open('/s/' + slug);
+    await until(() => day(3)?.classList.contains('yes'), 'day 3 yes after the reload');
+    if (!$('.fuse')) throw new Error('the candle (the maker\'s) is missing after a reload');
+  }],
+  ['the next week is reachable', async () => {
+    $('.dots [data-week="1"]').click();
+    await until(() => $('.grid:not(.ghost)').classList.contains('p1'), 'week 2 in view');
+  }],
+  ['the title is written and saved', async () => {
+    $('.pen').click();
+    const ti = D.activeElement;
+    if (ti?.tagName !== 'INPUT') throw new Error('the quill did not open the keyboard');
+    const from = reqs.length;
+    ti.value = 'QA Trip <b>';
+    ti.dispatchEvent(new W.Event('input', { bubbles: true }));
+    ti.blur();
+    await sent('PUT', '/api/schedules/' + slug, from);
+    eq((await get(slug)).title, 'QA Trip b', 'the stored title (the < and > are dropped)');
+  }],
+  ['the candle steps off, 59 seconds, a day, and back to off, the last tap winning', async () => {
+    const saves = (from, n, what) => until(() => reqs.slice(from).filter(r => r.m === 'PUT' && r.u.endsWith(slug) && r.s).length >= n, what);
+    let from = reqs.length;
+    for (let i = 0; i < 2; i++) $('.fuse').click();  // off -> 59 s -> a day, sent one after the other
+    await saves(from, 2, 'two fuse saves');
+    eq((await get(slug)).fuse, 86400, 'fuse');
+    from = reqs.length;
+    for (let i = 0; i < 3; i++) $('.fuse').click();  // a week, 30 days, off
+    await saves(from, 3, 'three more fuse saves');
+    eq((await get(slug)).fuse, 0, 'fuse back off');
+  }],
+  ['the shelf lists it, and a work day puts a briefcase on my squares', async () => {
+    $('.kept').click();
+    await until(() => $(`.shelf .tell[data-s="${slug}"]`), 'its card on the shelf');
+    $('.shelf .wday[data-g="1"]').click();  // Monday
+    eq(JSON.parse(localStorage.getItem('ftm-work')), [1], 'work days kept');
+    eq($$('.grid:not(.ghost) .c.ed.work').length, 4, 'four Mondays with a briefcase');
+    $('.shelf .wday[data-g="1"]').click();
+    eq($$('.grid:not(.ghost) .c.ed.work').length, 0, 'no briefcases once Monday is off');
+    $('.shelf .shut').click();
+    await until(() => !$('.shelf'), 'the shelf closed');
+  }],
+  ['a visitor joins with the wheel\'s name and a marked day', async () => {
+    localStorage.removeItem('ftm:' + slug);  // this frame is now someone else's device
+    await open('/s/' + slug);
+    if ($('.fuse')) throw new Error('a visitor sees the candle while it is off');
+    $('.roll').click();
+    await until(() => $$('.c.ed .lt svg').length, 'a name for the visitor');
+    day(5).click();
+    await until(() => !$('.go').hidden, 'the tick to join');
+    const from = reqs.length;
+    $('.go').click();
+    await sent('POST', `/api/schedules/${slug}/rows`, from);
+    const d = await get(slug);
+    eq(d.rows.length, 2, 'rows after joining');
+    eq(d.rows[1].mask, 1 << 5, 'the visitor\'s day');
+  }],
+  ['the maker deletes it with the firecracker, and a new schedule opens', async () => {
+    localStorage.setItem('ftm:' + slug, JSON.stringify(maker));
+    await open('/s/' + slug);
+    $('.fuse').dispatchEvent(new W.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await until(() => $('.boom-menu .cracker'), 'the firecracker');
+    $('.boom-menu .cracker').click();
+    const from = reqs.length, n = loads;
+    $('.boom-menu .sure').click();
+    await sent('DELETE', '/api/schedules/' + slug, from);
+    eq(await get(slug), 404, 'the schedule after deleting');
+    await until(() => loads > n && W.location.pathname === '/', 'a new schedule page');
+  }],
+];
+
+const keep = Object.fromEntries(Object.entries(localStorage));  // this origin's storage is the developer's too: put it back after
+try {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('ftm')) localStorage.removeItem(k);
+  for (const [name, fn] of steps) {
+    const before = errors.length;
+    try {
+      await fn();
+      if (errors.length > before) throw new Error('page errors: ' + errors.slice(before).join(' | '));
+      results.push('ok   ' + name);
+    } catch (e) {
+      results.push('FAIL ' + name + '\n     ' + (e?.message || e));
+      break;  // later steps build on this one
+    }
+    out.textContent = results.join('\n') + '\nrunning';
+  }
+} finally {
+  localStorage.clear();
+  for (const [k, v] of Object.entries(keep)) localStorage.setItem(k, v);
+}
+const failed = results.filter(r => r.startsWith('FAIL')).length;
+out.textContent = results.join('\n') + `\n\nQA ${failed ? 'FAIL' : 'PASS'}: ${results.length - failed} of ${steps.length} steps passed`;

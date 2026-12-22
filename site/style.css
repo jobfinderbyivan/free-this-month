@@ -188,7 +188,7 @@ main.boom :is(.c,.h,.td,.tb,.fuse,.anew,.kept,.pen,.ttl,.dots,.link){animation:r
 .dots button::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--dim)}
 .dots .on::after{background:var(--ink)}
 .dots.quiet button:not(:focus-visible),.dots .more:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.roll{display:grid;place-items:center;width:64px;height:64px;touch-action:manipulation}  /* manipulation: a double tap spins, never zooms */
+.roll{display:grid;place-items:center;width:64px;height:64px}  /* touch-action:none above: a double tap spins, never zooms, and a hold never turns into a scroll */
 .wheel{width:56px;height:56px;overflow:visible}
 .wheel .spin{transform-box:fill-box;transform-origin:center}  /* turned frame by frame in app.js */
 .wheel .spin path{stroke:var(--bg);stroke-width:.6}

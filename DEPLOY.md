@@ -19,8 +19,23 @@ Railway -> Custom Domain `freethismonth.windthorndevelopment.com`, then at Space
 
 ## 3. After that
 
-Every change: `ship.cmd "message"` (server tests, icon tests, commit, push). It ends after the push; the commit shows on `/health`
-within a few minutes. `/palette` shows every icon colour and glyph for review on real screens.
+Every change: `ship.cmd "message"` (server tests, icon and page-logic tests, the QA run, commit, push). It ends after the push;
+the commit shows on `/health` within a few minutes. `/palette` shows every icon colour and glyph for review on real screens.
+
+Tests, each on its own:
+- `py -3 -m unittest discover -s server`: the server and its API (the image runs these too: a red test fails the deploy).
+- `npm test`: `test/icon.test.js` (icon vectors, glyph coverage) and `test/logic.test.js` (the page's pure logic, `site/logic.js`).
+- `py -3 test/qa.py`: QA. A throwaway server (`QA=1`, its own database) and headless Edge click through the whole app: name,
+  days, reload, weeks, title, candle, shelf and work days, a visitor joining, the firecracker. `QA=1` serves the QA page at
+  `/qa` (`test/qa.html`, `test/qa.js`) and lets it hold the app in a frame; production never sets it. Open `/qa` in a visible
+  browser on a `QA=1` server to watch it with animations on.
+
+Errors are logged, never who: no address, name, title, token or schedule code (a code in a path reads `/s/~`).
+- Server: stderr, which Railway keeps (service -> Deployments -> View logs). `ERROR freethismonth <commit> ...` with a traceback
+  is the server's own; `WARNING ... page error {...}` is a page's, sent to `POST /api/log` by `site/report.js` (any uncaught
+  error, a refused file, a 400 or 5xx from the API) or by `site/sw.js` (kind `sw ...`). `"app": "True"` means inside the phone app.
+- Phone app (0.2.7 on): warnings and errors, Rust panics included, go to Android's log: with the phone on the cable,
+  `adb logcat --pid=$(adb shell pidof -s com.windthorndevelopment.whenrufree)`.
 
 ## Later: the apps
 

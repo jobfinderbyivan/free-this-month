@@ -4,7 +4,8 @@ Run:   py -3 server/app.py            (http://localhost:8000, set PORT to change
 Data:  one SQLite file, DATA_DIR/free.db (default server/free.db; FREE_DB overrides).
 Env:   PORT (8000), HOST (127.0.0.1 locally, 0.0.0.0 in the image), DATA_DIR, TRUST_PROXY=1 behind Railway.
 
-Privacy: no accounts, cookies or logs. Stored: slug, start date, length, its title and name-address if its maker gave them,
+Privacy: no accounts, cookies or access logs. Errors are logged to stderr (Railway keeps it): what failed, where, and the
+version, never an address, name, title, token or schedule code; pages report theirs to POST /api/log (site/report.js). Stored: slug, start date, length, its title and name-address if its maker gave them,
 its self-destruct, and per person the name, the days,
 a SHA-256 of their edit token and two timestamps. IP addresses live only in the in-memory rate limits.
 A schedule is deleted 30 days after its last day.
@@ -12,12 +13,15 @@ A schedule is deleted 30 days after its last day.
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
+import logging
 import os
 import re
 import secrets
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 import unicodedata
@@ -41,11 +45,19 @@ MAX_PEOPLE = 121         # rows per schedule: one for each of the wheel's names 
 MAX_NAME = 24            # non-space characters, as site/icon.js counts them
 MAX_TITLE = 40           # a schedule's title, spaces included
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
-LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60)}  # per client address, in memory only
+# test/qa.py sets QA=1: the QA page (test/qa.html, test/qa.js) is served at /qa and may hold the app in a frame. Never in production.
+QA = os.environ.get("QA") == "1"
+QA_FILES = {"/qa": ("qa.html", "text/html; charset=utf-8"), "/qa.js": ("qa.js", "text/javascript")}
+LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60), "log": (20, 600)}  # per client address, in memory only
+log = logging.getLogger("freethismonth")
+# A page's error report: these fields only, each cut to its length, and any schedule's code or name-address in a path blanked.
+REPORT = {"kind": 24, "msg": 300, "at": 200, "app": 5}
+SCHEDULE_PATH = re.compile(r"(/s/|/api/schedules/)[A-Za-z0-9-]+")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 SPECIALS = set("0123456789-_.'&+!?@#")
-SLUG = re.compile(r"^[A-Za-z0-9]{10}$")
+SLUG = re.compile(r"^[A-Za-z0-9]{10}\Z")
 # A schedule's name-address: its title as its link (letters, digits and dashes), beside the slug, which stays its id
-ALIAS = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+ALIAS = re.compile(r"^[A-Za-z0-9-]{1,40}\Z")
 PAGE = re.compile(r"^/(s/[A-Za-z0-9-]{1,40}|palette)?$")
 R_GET = re.compile(r"^/api/schedules/([A-Za-z0-9-]{1,40})$")  # read by slug or by name-address
 R_ONE = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})$")
@@ -54,6 +66,8 @@ R_ROW = re.compile(r"^/api/schedules/([A-Za-z0-9]{10})/rows/([0-9]{1,12})$")
 # 30 days after the last day, or sooner when its maker lit a fuse (doom: when it runs out, Unix seconds)
 LIVE = "date(start, '+' || (days + 29) || ' days') >= date('now') AND (doom IS NULL OR doom > CAST(strftime('%s', 'now') AS INTEGER))"
 FUSES = (0, 59, 86400, 604800, 2592000)  # off, 59 seconds, a day, a week, 30 days
+# An edit token the page made itself: a retry after a lost answer then finds the row it made instead of making another.
+TOKEN = re.compile(r"[A-Za-z0-9_-]{32,64}")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schedules(slug TEXT PRIMARY KEY, start TEXT NOT NULL, days INTEGER NOT NULL, created INTEGER NOT NULL);
@@ -63,11 +77,22 @@ CREATE INDEX IF NOT EXISTS people_slug ON people(slug, id);
 """
 
 
+_tidied = 0.0
+
+
 @contextmanager
-def db():
+def db(write=False):
+    """A connection, committed if the block finishes. write: the block holds the write lock from its first read (so a check
+    and the change it allows can't interleave with another write), and schedules that have run out are deleted first."""
+    global _tidied
     con = sqlite3.connect(DB_PATH, timeout=10)
     try:
         con.execute("PRAGMA journal_mode=WAL")
+        if write:
+            con.execute("BEGIN IMMEDIATE")
+            if time.monotonic() - _tidied > 60:  # at most once a minute, so a busy server doesn't scan on every save
+                _tidied = time.monotonic()
+                expire(con)
         yield con
         con.commit()
     finally:
@@ -91,6 +116,9 @@ def init_db():
         if "alias" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # and before titles
             con.execute("ALTER TABLE schedules ADD COLUMN title TEXT")
             con.execute("ALTER TABLE schedules ADD COLUMN alias TEXT")
+        if "maker" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # before the maker was kept by id
+            con.execute("ALTER TABLE schedules ADD COLUMN maker INTEGER")
+            con.execute("UPDATE schedules SET maker = (SELECT MIN(id) FROM people p WHERE p.slug = schedules.slug)")
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS schedules_alias ON schedules(alias COLLATE NOCASE)")
         expire(con)
         con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
@@ -117,6 +145,21 @@ def clean_title(s):
     return s
 
 
+def page_report(obj):
+    """The loggable part of a page's error report: known fields only, plain text, short, with no schedule's code in it."""
+    out = {"v": COMMIT}
+    for k, n in REPORT.items():
+        v = obj.get(k)
+        if isinstance(v, (str, int, float)):  # bool is an int
+            out[k] = SCHEDULE_PATH.sub(r"\1~", CONTROL.sub(" ", str(v)))[:n]
+    return out
+
+
+def new_tok(obj):
+    t = obj.get("tok")
+    return t if isinstance(t, str) and TOKEN.fullmatch(t) else secrets.token_urlsafe(24)
+
+
 def sha(tok):
     return hashlib.sha256(tok.encode()).hexdigest()
 
@@ -125,15 +168,24 @@ _hits = defaultdict(deque)
 _lock = threading.Lock()
 
 
+def client(ip):
+    """Whom a limit counts: the address, or for IPv6 its /64, which one subscriber or server usually holds whole."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 and not a.ipv4_mapped else ip
+
+
 def allow(bucket, ip, now=None):
     n, per = LIMITS[bucket]
     now = time.monotonic() if now is None else now
     with _lock:
-        if len(_hits) > 20000:  # bound memory: forget idle clients, and refuse new ones if still full
-            for k in [k for k, v in list(_hits.items()) if not v or now - v[-1] > per]:
+        if len(_hits) > 20000:  # bound memory: forget idle clients, then the longest-known ones (never refuse a newcomer for it)
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > per]:
                 del _hits[k]
-            if len(_hits) > 20000 and (bucket, ip) not in _hits:
-                return False
+            for k in list(_hits)[:len(_hits) - 20000]:
+                del _hits[k]
         q = _hits[(bucket, ip)]
         while q and now - q[0] > per:
             q.popleft()
@@ -155,7 +207,7 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def ip(self):
-        return (TRUST_PROXY and self.headers.get("X-Real-IP")) or self.client_address[0]
+        return client((TRUST_PROXY and self.headers.get("X-Real-IP")) or self.client_address[0])
 
     def version_string(self):
         return "freethismonth"
@@ -163,12 +215,12 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", "SAMEORIGIN" if QA else "DENY")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https":
             self.send_header("Strict-Transport-Security", "max-age=15552000")
         if not self.path.startswith(("/api/", "/health")):
-            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Content-Security-Policy", CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if QA else CSP)
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
@@ -182,6 +234,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):  # other pages can't send JSON unasked
+            self.reply(415, {"error": "json only"})
+            return None
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -222,7 +277,10 @@ class Handler(SimpleHTTPRequestHandler):
             obj = {} if route in ("delete", "destroy") else self.body()
             if obj is not None:
                 getattr(self, "w_" + route)(obj, *args)
-        except Exception:  # never leave a client hanging; the cause is not echoed back
+        except (ConnectionError, TimeoutError):  # the client went away mid-request: no one to answer, nothing wrong here
+            pass
+        except Exception:  # never leave a client hanging; the cause is logged here, not echoed back
+            log.exception("%s failed", route)
             self.reply(500, {"error": "server error"})
 
     # --- routes ---------------------------------------------------------
@@ -230,6 +288,15 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/health":
             return self.health()
+        if QA and path in QA_FILES:
+            name, kind = QA_FILES[path]
+            with open(os.path.join(os.path.dirname(HERE), "test", name), "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         if PAGE.match(path):
             self.path = "/index.html"
             return super().do_GET()
@@ -240,18 +307,25 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(404, {"error": "not found"})
         if self.limited("read"):
             return
-        with db() as con:  # a slug first, then a name-address in any case
-            s = con.execute("SELECT slug, start, days, fuse, doom, title, alias FROM schedules WHERE (slug=? OR alias=? COLLATE NOCASE) "
-                            "AND %s ORDER BY slug=? DESC LIMIT 1" % LIVE, (m[1], m[1], m[1])).fetchone()
-            rows = s and con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (s[0],)).fetchall()
+        try:
+            with db() as con:  # a slug first, then a name-address in any case
+                s = con.execute("SELECT slug, start, days, fuse, doom, title, alias, maker FROM schedules WHERE (slug=? OR alias=? COLLATE NOCASE) "
+                                "AND %s ORDER BY slug=? DESC LIMIT 1" % LIVE, (m[1], m[1], m[1])).fetchone()
+                rows = s and con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (s[0],)).fetchall()
+        except Exception:
+            log.exception("read failed")
+            return self.reply(500, {"error": "server error"})
         if not s:
             return self.reply(404, {"error": "not found"})
-        # left: seconds until it self-destructs, so a page's clock being off doesn't matter. The first row is the maker's.
+        # left: seconds until it self-destructs, so a page's clock being off doesn't matter. maker: the maker's row id (it may have left).
         self.reply(200, {"slug": s[0], "start": s[1], "days": s[2], "fuse": s[3] or 0, "left": s[4] and s[4] - int(time.time()),
-                         "title": s[5] or "", "alias": s[6], "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
+                         "title": s[5] or "", "alias": s[6], "maker": s[7],
+                         "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == "/api/log":
+            return self.page_error()
         if path == "/api/schedules":
             return self.write("create")
         m = R_ROWS.match(path)
@@ -275,6 +349,18 @@ class Handler(SimpleHTTPRequestHandler):
         m = R_ONE.match(path)
         return self.write("destroy", m[1]) if m else self.reply(404, {"error": "not found"})
 
+    def page_error(self):
+        """A page's own error (site/report.js), logged as one line of fixed fields; nothing is stored."""
+        if self.headers.get("Sec-Fetch-Site") == "cross-site":
+            return self.reply(403, {"error": "cross-site"})
+        if self.limited("log"):
+            return
+        obj = self.body()
+        if obj is None:
+            return
+        log.warning("page error %s", json.dumps(page_report(obj), ensure_ascii=True, sort_keys=True))
+        self.reply(200, {})
+
     def health(self):
         """Fixed public fields only. 503 when the data directory is not writable, so a broken deploy never replaces a working one."""
         try:
@@ -285,6 +371,7 @@ class Handler(SimpleHTTPRequestHandler):
                 con.execute("SELECT COUNT(*) FROM schedules").fetchone()
             free = round(shutil.disk_usage(os.path.dirname(DB_PATH)).free / 1_000_000)
         except Exception:
+            log.exception("health check failed")
             return self.reply(503, {"ok": False, "commit": COMMIT})
         self.reply(200, {"ok": True, "commit": COMMIT, "disk_free_mb": free, "warnings": ["disk low"] if free < 100 else []})
 
@@ -296,7 +383,7 @@ class Handler(SimpleHTTPRequestHandler):
             start = None
         # The creator's local date is at most a day off UTC; two days of slack.
         # Every schedule is stored as 28 days; pages loaded before that may still send 7 or 14.
-        if days not in (7, 14, 28) or isinstance(days, bool) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
+        if type(days) is not int or days not in (7, 14, 28) or not start or abs((start - datetime.datetime.now(datetime.timezone.utc).date()).days) > 2:
             return self.reply(400, {"error": "bad schedule"})
         # The browser picks the slug (10 of [A-Za-z0-9], 59.5 bits) so it can open the share sheet inside the tap.
         slug = obj.get("slug")
@@ -305,9 +392,12 @@ class Handler(SimpleHTTPRequestHandler):
         row = self.fields(obj, days)
         if not row:
             return
-        now, tok = int(time.time()), secrets.token_urlsafe(24)
-        with db() as con:
+        now, tok = int(time.time()), new_tok(obj)
+        with db(True) as con:
             expire(con)
+            again = self.again(con, slug, tok, row, now)
+            if again:
+                return self.reply(201, {"slug": slug, "id": again, "tok": tok})
             if con.execute("SELECT COUNT(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
                 return self.reply(503, {"error": "full"})
             if con.execute("SELECT 1 FROM schedules WHERE slug=? OR alias=? COLLATE NOCASE", (slug, slug)).fetchone():
@@ -315,17 +405,28 @@ class Handler(SimpleHTTPRequestHandler):
             con.execute("INSERT INTO schedules(slug,start,days,created) VALUES(?,?,?,?)", (slug, start.isoformat(), 28, now))
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
                               (slug, *row, sha(tok), now, now))
+            con.execute("UPDATE schedules SET maker=? WHERE slug=?", (cur.lastrowid, slug))
         self.reply(201, {"slug": slug, "id": cur.lastrowid, "tok": tok})
 
+    def again(self, con, slug, tok, row, now):
+        """The id of the row this token already made here (its answer was lost), brought up to date; else None."""
+        r = con.execute("SELECT id FROM people WHERE slug=? AND tok=?", (slug, sha(tok))).fetchone()
+        if r:
+            con.execute("UPDATE people SET name=?, mask=?, nomask=?, updated=? WHERE id=?", (*row, now, r[0]))
+        return r and r[0]
+
     def w_add(self, obj, slug):
-        now, tok = int(time.time()), secrets.token_urlsafe(24)
-        with db() as con:
+        now, tok = int(time.time()), new_tok(obj)
+        with db(True) as con:
             s = con.execute("SELECT days FROM schedules WHERE slug=? AND %s" % LIVE, (slug,)).fetchone()
             if not s:
                 return self.reply(404, {"error": "not found"})
             row = self.fields(obj, s[0])
             if not row:
                 return
+            again = self.again(con, slug, tok, row, now)
+            if again:
+                return self.reply(201, {"id": again, "tok": tok})
             if con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (slug,)).fetchone()[0] >= MAX_PEOPLE:
                 return self.reply(409, {"error": "full"})
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
@@ -345,7 +446,7 @@ class Handler(SimpleHTTPRequestHandler):
         return r[1]
 
     def w_edit(self, obj, slug, rid):
-        with db() as con:
+        with db(True) as con:
             days = self.owned(con, slug, rid)
             row = days and self.fields(obj, days)
             if not row:
@@ -359,7 +460,7 @@ class Handler(SimpleHTTPRequestHandler):
         sets, out = {}, {}
         if "fuse" in obj:
             fuse = obj["fuse"]
-            if fuse not in FUSES or isinstance(fuse, bool):
+            if type(fuse) is not int or fuse not in FUSES:
                 return self.reply(400, {"error": "bad fuse"})
             sets["fuse"], sets["doom"], out["left"] = fuse or None, fuse and int(time.time()) + fuse or None, fuse or None
         if "title" in obj:
@@ -374,7 +475,7 @@ class Handler(SimpleHTTPRequestHandler):
             sets["alias"] = out["alias"] = alias
         if not sets:
             return self.reply(400, {"error": "nothing to change"})
-        with db() as con:
+        with db(True) as con:
             if not self.maker(con, slug):
                 return
             if sets.get("alias"):
@@ -390,7 +491,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def w_destroy(self, obj, slug):
         """The maker deletes the schedule now, every row with it (the candle's firecracker)."""
-        with db() as con:
+        with db(True) as con:
             if not self.maker(con, slug):
                 return
             con.execute("DELETE FROM people WHERE slug=?", (slug,))
@@ -398,16 +499,17 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     def maker(self, con, slug):
-        """True when the Edit-Token is the maker's (the schedule's first row's); otherwise it has replied 404 or 403."""
-        r = con.execute("SELECT p.tok FROM people p JOIN schedules s USING(slug) WHERE p.slug=? AND %s ORDER BY p.id LIMIT 1" % LIVE,
+        """True when the Edit-Token is the maker's (the row made with the schedule; if its maker left, no one's); otherwise it has
+        replied 404 or 403."""
+        r = con.execute("SELECT p.tok FROM schedules s LEFT JOIN people p ON p.id = s.maker WHERE s.slug=? AND %s" % LIVE,
                         (slug,)).fetchone()
-        ok = bool(r) and hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or ""))
+        ok = bool(r and r[0]) and hmac.compare_digest(r[0], sha(self.headers.get("Edit-Token") or ""))
         if not ok:
             self.reply(403 if r else 404, {"error": "not the maker" if r else "not found"})
         return ok
 
     def w_delete(self, obj, slug, rid):
-        with db() as con:
+        with db(True) as con:
             if not self.owned(con, slug, rid):
                 return
             con.execute("DELETE FROM people WHERE id=?", (rid,))
@@ -421,7 +523,15 @@ class Server(ThreadingHTTPServer):
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):  # over the cap: drop, do not queue
             return self.shutdown_request(request)
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # no thread started, so none will give the slot back
+            self.slots.release()
+            raise
+
+    def handle_error(self, request, client_address):  # socketserver's own prints the client's address: this logs only what failed
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):  # a client that went away is not a fault
+            log.exception("request failed")
 
     def process_request_thread(self, request, client_address):
         try:
@@ -437,6 +547,7 @@ def make_server(port=8000, host=None):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s " + COMMIT + " %(message)s")  # stderr; Railway adds the time
     port = int(os.environ.get("PORT", "8000"))
     srv = make_server(port)
     print("Free This Month on http://localhost:%d  (data in %s)" % (port, DB_PATH))

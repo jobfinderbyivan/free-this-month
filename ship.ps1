@@ -12,9 +12,14 @@ Set-Location $PSScriptRoot
 Write-Host "== tests =="
 py -3 -I -m unittest discover -s server
 if ($LASTEXITCODE -ne 0) { Write-Host "Server tests failed. Nothing was committed or pushed." -ForegroundColor Red; exit 1 }
-# The image has no Node, so the icon vectors and glyph coverage are checked here only.
+# The image has no Node, so the icon vectors, glyph coverage and the page's logic are checked here only.
 node test/icon.test.js
 if ($LASTEXITCODE -ne 0) { Write-Host "Icon tests failed. Nothing was committed or pushed." -ForegroundColor Red; exit 1 }
+node test/logic.test.js
+if ($LASTEXITCODE -ne 0) { Write-Host "Page logic tests failed. Nothing was committed or pushed." -ForegroundColor Red; exit 1 }
+# The whole app clicked through in headless Edge, on a throwaway server and database (2: no Edge here, so skipped).
+py -3 test/qa.py
+if ($LASTEXITCODE -eq 1) { Write-Host "QA failed. Nothing was committed or pushed." -ForegroundColor Red; exit 1 }
 Get-ChildItem -Recurse -Directory -Filter __pycache__ server | Remove-Item -Recurse -Force
 
 if (git status --porcelain) {

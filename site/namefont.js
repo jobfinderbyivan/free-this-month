@@ -157,7 +157,9 @@ export function dust(cv, a, b, copy, still, gone) {
     if (e.pointerType !== 'mouse' && !app || still) return;
     const r = cv.getBoundingClientRect(), k = W / r.width, pad = 6 * dpr;
     mx = (e.clientX - r.left) * k; my = (e.clientY - r.top) * k;
-    if (mx < Ax - pad || mx > Ax + Aw + pad || my < Ay - pad || my > Ay + Ah + pad) armed = true;
+    const on = !(mx < Ax - pad || mx > Ax + Aw + pad || my < Ay - pad || my > Ay + Ah + pad)
+      && cv.parentNode.contains(document.elementFromPoint(e.clientX, e.clientY));  // and not under something (the shelf, say)
+    if (!on) armed = true;
     else if (armed && phase === 'rest') boom();
   };
   // A finger moving up or down is a scroll: the browser takes the pointer (pointercancel), but touch moves still come.
