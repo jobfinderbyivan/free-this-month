@@ -14,7 +14,8 @@ const OK = /[\p{L}0-9 \-_.'&+!?@#]/u;
 // What a person may type: letters, digits, space and the ten specials, 24 non-space characters at most.
 export const clean = s => {
   let n = 0;
-  return [...s].filter(c => OK.test(c) && (c === ' ' || ++n <= MAX)).join('');
+  // Composed first, so accents typed or pasted as separate marks stay on their letters; curly apostrophes count as the straight one.
+  return [...s.normalize('NFC').replace(/[\u2018\u2019]/g, "'")].filter(c => OK.test(c) && (c === ' ' || ++n <= MAX)).join('');
 };
 export const normalize = s => s.normalize('NFKC').trim().split(/\s+/).join(' ');
 

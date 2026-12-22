@@ -71,7 +71,8 @@ export const MARKS = {
 export function letters(s) {
   let x = 0, last = null, i = 0;
   const out = [], put = (tx, k, d, w, ch) => out.push([tx, 10 - 10 * k + (i % 2 ? 0.35 : -0.35), i % 2 ? 3 : -3, k, d, w, ch]);
-  for (const ch of s.normalize('NFD')) {
+  // Accents come apart from their letters to draw on them; a Korean syllable stays whole (one diamond, not one per jamo).
+  for (const ch of [...s.normalize('NFC')].flatMap(c => /\p{Script=Hangul}/u.test(c) ? c : [...c.normalize('NFD')])) {
     if (/\p{M}/u.test(ch)) { if (MARKS[ch] && last) { i--; put(last.x + last.w / 2 * last.k, last.k, MARKS[ch], 0, last.ch); i++; } continue; }
     const up = ch.toUpperCase(), k = ch !== up ? SMALL : 1;
     const [w, d] = GLYPHS[up] || UNKNOWN;

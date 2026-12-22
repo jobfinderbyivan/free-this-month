@@ -5,12 +5,18 @@ import { dust, wordsArt } from './namefont.js';
 
 const app = document.getElementById('app');
 
+// This device's storage. A browser that blocks it, or a damaged value, gives the defaults: the page still opens and remembers nothing.
+const disk = f => { try { return f(localStorage); } catch { return null; } };
+const keep = (k, v) => disk(l => l.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)));
+const kept = (k, or = null) => disk(l => JSON.parse(l.getItem(k))) ?? or;
 // What this device saved under the old name's keys (`wruf`, until 2026-12-15: edit keys, the shelf and its order) moves over once.
-for (const k of Object.keys(localStorage)) if (/^wruf[:-]/.test(k)) {
-  const n = 'ftm' + k.slice(4);
-  if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k));
-  localStorage.removeItem(k);
-}
+disk(l => {
+  for (const k of Object.keys(l)) if (/^wruf[:-]/.test(k)) {
+    const n = 'ftm' + k.slice(4);
+    if (l.getItem(n) === null) l.setItem(n, l.getItem(k));
+    l.removeItem(k);
+  }
+});
 
 // Colours, new at every load: the page in one random hue, dark and dull; the days and the names bright, from across the wheel.
 // Baked in: yes is always green and no always red, so open days take a hue well clear of both.
@@ -19,7 +25,10 @@ for (const k of Object.keys(localStorage)) if (/^wruf[:-]/.test(k)) {
 // A schedule's slug stays its id and its seed even when its maker gives it a name-address (its title as its link), so a page
 // opened by a name-address looks its slug up first.
 const AT = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : '';
-let first = AT && await fetch('/api/schedules/' + AT).then(r => r.ok ? r.json() : r.status).catch(() => 0);  // load() takes it
+// A 404 means gone only when this server says so: the hosting edge answers 404 too while the app can't be reached.
+const gone = async r => r.status === 404 && (await r.clone().json().catch(() => ({}))).error === 'not found';
+const read = async r => Object.assign(await r.json(), { at: +r.headers.get('X-Kept') || Date.now() });  // at: when it was answered (sw.js stamps its copies)
+let first = AT && await fetch('/api/schedules/' + AT).then(async r => r.ok ? read(r) : await gone(r) ? 404 : 503).catch(() => 0);  // load() takes it
 let SEED = first?.slug || (/^[A-Za-z0-9]{10}$/.test(AT) ? AT : slug());
 const { rnd, O, THEME } = paint(SEED);
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
@@ -67,7 +76,8 @@ const inSquare = (s, col) => {
 };
 const ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
 
-// One person per device per schedule: `mine` is {id, tok} from localStorage; name/mask/no are my row, saved or not.
+// One person per device per schedule: `mine` is {id, tok, row, pend} from localStorage (row: the last the server took; pend: not
+// yet sent); name/mask/no are my row, saved or not.
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
 const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
 const store = () => 'ftm:' + S.slug;
@@ -77,8 +87,8 @@ async function api(method, path, body, tok) {
   const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body), keepalive: true,
     headers: { 'Content-Type': 'application/json', ...(tok && { 'Edit-Token': tok }) } });
   if (r.status === 400 || r.status >= 500) self.report?.('api', `${method} ${r.status} ${(await r.json().catch(() => ({}))).error || ''}`, '/api/schedules' + path);
-  if (!r.ok) throw r.status;
-  return r.json();
+  if (!r.ok) throw r.status === 404 && !await gone(r) ? 503 : r.status;
+  return read(r);
 }
 
 async function icon(name) {
@@ -131,6 +141,7 @@ const DEL = '<button class="tdel" aria-label="Delete title"><svg viewBox="0 0 44
   + '<path d="M15.5 15.5l13 13M28.5 15.5l-13 13"/></svg></button>';
 let tmode = 'title', tback = 'title', tnext = '', swapT = 0;  // what the corner shows: the title, the title tucked in the quill, or the icons
 const isMaker = () => !!S.slug && !!S.mine && S.mine.id === S.maker;
+const tidy = t => t.normalize('NFC').replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{M}0-9\-_.'&+!?@# ]/gu, '');  // what the server takes
 const addr = t => t.normalize('NFKD').replace(/\p{M}/gu, '').trim().replace(/\s+/g, '-').replace(/[^A-Za-z0-9-]/g, '')
   .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function showTitle() {
@@ -172,7 +183,7 @@ let titleHold = 0, titleHeld = false;
 const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
 let titleT = 0;
 tinput.addEventListener('input', () => {
-  tinput.value = tinput.value.replace(/[^\p{L}0-9\-_.'&+!?@# ]/gu, '');  // what the server takes, as for names
+  tinput.value = tidy(tinput.value);
   S.title = tinput.value;
   showTitle();
   clearTimeout(titleT);
@@ -180,13 +191,26 @@ tinput.addEventListener('input', () => {
 });
 tinput.addEventListener('keydown', e => e.key === 'Enter' && tinput.blur());
 tinput.addEventListener('focus', () => showTitle());
-tinput.addEventListener('blur', () => { setTimeout(showTitle); if (titleT) clearTimeout(titleT), saveTitle(); });
-async function saveTitle() {
+tinput.addEventListener('blur', () => {
+  setTimeout(showTitle);
+  clearTimeout(titleT);
+  if (titleT || S.title !== hasTitle) saveTitle();
+  else if (isMaker() && S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // saved mid-word: the link follows now
+});
+let hasTitle = '';  // the title as the server has it
+async function saveTitle() {  // true once the server has it
   titleT = 0;
-  if (!isMaker()) return;
-  await api('PUT', '/' + S.slug, { title: S.title }, S.mine.tok).catch(() => {});
-  shelve(S.slug, S.title);
-  if (S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // the link follows the title, or goes when it's emptied
+  if (!isMaker()) return false;
+  const t = S.title;
+  if (!await api('PUT', '/' + S.slug, { title: t }, S.mine.tok).then(() => true, () => false)) {
+    if (S.title === t && document.activeElement !== tinput) [S.title, tinput.value] = [hasTitle, hasTitle], showTitle();  // the old one comes back
+    return false;
+  }
+  hasTitle = t;
+  shelve(S.slug, t);
+  // The link follows the title, or goes when it's emptied, once the writing ends: a pause mid-word could find a half title taken.
+  if (S.alias && document.activeElement !== tinput && addr(t) !== S.alias) setAlias(!!addr(t));
+  return true;
 }
 async function setAlias(on) {
   const a = on ? addr(S.title) : null, tok = S.mine.tok;
@@ -197,19 +221,22 @@ async function setAlias(on) {
   } catch (e) {
     if (e === 409 && S.alias) await api('PUT', '/' + S.slug, { alias: null }, tok).then(() => S.alias = null, () => {});
     goTo();
+    redraw();
     return nope();
   }
   goTo();
   showTitle();
+  redraw();
 }
+const redraw = () => { const l = made && app.querySelector('.link'); if (l && !l.querySelector('.busy')) drawLink(l); };  // the link drawn is the one copied
 // The shelf: every schedule opened or made on this device (in the app too), most recently used first, with its title and when it
 // first came to this device. The bottom-left button shows them, each in its own page colour with its day colour, and its title
 // if it has one; a toggle there orders them by most recently used or newest (kept in localStorage `ftm-sort`).
-const SHELF = 'ftm-shelf', SORT = 'ftm-sort', shelf = () => JSON.parse(localStorage.getItem(SHELF) || '[]');
+const SHELF = 'ftm-shelf', SORT = 'ftm-sort', shelf = () => kept(SHELF, []);
 function shelve(slug, title) {  // no title given: take it off
   const list = shelf(), was = list.find(e => e[0] === slug), rest = list.filter(e => e !== was);
   if (title !== undefined) rest.unshift([slug, title, was ? was[2] || 0 : Date.now()]);  // kept before the times were: 0, the oldest
-  localStorage.setItem(SHELF, JSON.stringify(rest.slice(0, 100)));  // shortcut: the 100 most recent, until someone keeps more
+  keep(SHELF, rest.slice(0, 100));  // shortcut: the 100 most recent, until someone keeps more
 }
 const BOX = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
   + '<path d="M12.5 14.5h19v5h-19zM14.5 19.5v10h15v-10M19.5 24h5"/></svg>';
@@ -217,7 +244,7 @@ const NEW = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width
   + '<path d="M13.54 18.92A9 9 0 0 1 30.46 18.92M31.76 14.09L30.46 18.92 26.36 16.05M30.46 25.08A9 9 0 0 1 13.54 25.08M12.24 29.91L13.54 25.08 17.64 27.95"/></svg>';
 // Work days: weekdays this device marks as work, chosen under the shelf's cards (kept in localStorage `ftm-work`, getDay numbers).
 // My squares on those weekdays carry a tiny briefcase cut out of their top right corner, in every schedule; nobody else sees it.
-const WORK = 'ftm-work', workDays = () => new Set(JSON.parse(localStorage.getItem(WORK) || '[]'));
+const WORK = 'ftm-work', workDays = () => new Set(kept(WORK, []));
 const BAG = '<svg class="bag" viewBox="0 0 44 44" aria-hidden="true"><rect x="30" y="7.2" width="10" height="6.6" rx="1.3"/><path d="M33.2 7.4V5.6h3.6v1.8"/></svg>';
 const CASE = '<svg class="wicon" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="6"/>'  // the briefcase cut out of a square (owner's pick, 2026-12-18)
   + '<rect class="cut" x="11" y="17" width="22" height="15" rx="2.5"/><path d="M18 17v-3.2h8V17M11 23.5h22M22 22v3"/></svg>';
@@ -242,8 +269,9 @@ function openShelf() {
   v.className = 'shelf';
   v.setAttribute('role', 'dialog');
   v.setAttribute('aria-label', 'Schedules');
+  v.setAttribute('aria-modal', 'true');
   const send = `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="30"/><path transform="translate(18 18)" d="${SHARE}"/></svg>`;
-  const byNew = localStorage.getItem(SORT) === 'new', list = shelf();
+  const byNew = disk(l => l.getItem(SORT)) === 'new', list = shelf();
   if (byNew) list.sort((a, b) => (b[2] || 0) - (a[2] || 0));
   v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button>`
     + `<button class="order" aria-label="Newest first" aria-pressed="${byNew}">${ORDER(byNew)}</button>`
@@ -256,18 +284,22 @@ function openShelf() {
     + `<div class="work" role="group" aria-label="Work days">${CASE}<div class="wdays">` + WORK_ORDER.map(g => `<button class="wday${g % 6 ? '' : ' we'}" data-g="${g}" `
       + `aria-pressed="${workDays().has(g)}" aria-label="${WEEKDAY.format(new Date(2026, 0, 4 + g))}">${text(DAYS[g])}${BAG}</button>`).join('') + '</div></div>';
   app.append(v);
+  behind(true);
   v.querySelector('.shut').focus({ preventScroll: true });
 }
+const behind = on => { for (const c of app.children) if (!c.matches('.shelf')) c.inert = on; };  // under the open shelf: out of reach
 
 // Holding a card's title, on a schedule made on this device (the maker's), writes it there: lifting the finger opens the keyboard
 // on a hidden input, and our underscore follows the letters. Enter or a tap off it keeps it, and the link follows the title, as
 // on the schedule itself; if it can't be saved (offline, say), the old title comes back. Others' schedules: a hold does nothing.
 const sinput = tinput.cloneNode();
+// shortcut: the drawn underscore always sits at the end, so the real caret is pinned there too, as for the name (ui-23)
+for (const el of [tinput, sinput]) el.addEventListener('keyup', () => el.selectionStart === el.selectionEnd && el.setSelectionRange(1e3, 1e3));
 let card = null, cardHold = 0, cardAt = null;
 const drawCard = () => card.a.innerHTML = `<i></i><span class="tx">${text(sinput.value)}<i class="us"></i></span>`;
-const titled = (s, t) => localStorage.setItem(SHELF, JSON.stringify(shelf().map(e => e[0] === s ? [s, t, e[2]] : e)));  // in place: writing isn't using
+const titled = (s, t) => keep(SHELF, shelf().map(e => e[0] === s ? [s, t, e[2]] : e));  // in place: writing isn't using
 sinput.addEventListener('input', () => {
-  sinput.value = sinput.value.replace(/[^\p{L}0-9\-_.'&+!?@# ]/gu, '');  // what the server takes
+  sinput.value = tidy(sinput.value);
   drawCard();
 });
 sinput.addEventListener('keydown', e => e.key === 'Enter' && sinput.blur());
@@ -278,14 +310,18 @@ sinput.addEventListener('blur', async () => {
   show(t);
   if (t === was) return;
   titled(s, t);
-  if (s === S.slug) return [S.title, tinput.value] = [t, t], showTitle(), saveTitle();
+  if (s === S.slug) {
+    [S.title, tinput.value] = [t, t], showTitle();
+    if (!await saveTitle()) show(was), titled(s, was);
+    return;
+  }
   const put = b => api('PUT', '/' + s, b, tok);
   if (!await put({ title: t }).then(() => true, () => false)) return show(was), titled(s, was);
   if (alias && addr(t) !== alias) await put({ alias: addr(t) || null }).catch(e => e === 409 && put({ alias: null })).catch(() => {});
 });
 app.addEventListener('pointerdown', e => {
   clearTimeout(cardHold);
-  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && JSON.parse(localStorage.getItem('ftm:' + s) || 'null');
+  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && kept('ftm:' + s);
   if (e.button || !mine || card) return;
   cardAt = [e.clientX, e.clientY];
   const maker = s === S.slug ? Promise.resolve(isMaker() && { title: S.title, alias: S.alias })
@@ -294,6 +330,7 @@ app.addEventListener('pointerdown', e => {
     const d = await maker;
     if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the maker check was on its way: no hold
     card = { a, s, tok: mine.tok, alias: d.alias, was: d.title || '', held: true };
+    clearTimeout(a.t), a.was = null;  // a Copied to Clipboard still showing doesn't come back over the writing (ui-32)
     sinput.value = card.was;
     drawCard();
     navigator.vibrate?.(12);
@@ -327,14 +364,15 @@ function nope() {  // taken (or nothing to make a link of): the toggle shakes an
 let holding = false, xDown = false;
 function showName(leaving) {
   const sl = slots(S.name), col = nameColour(S.name), n = [...normalize(S.name)].length, on = !leaving && document.activeElement === input;
+  const at = Math.min(6, Math.floor(n / (Math.ceil(n / 7) || 1)));  // the square the next letter goes into, as slots() shares them
   const all = n > 0 && (holding || on && input.selectionStart === 0 && input.selectionEnd >= input.value.length);
   app.classList.toggle('marks', !S.slug && !n);
   app.querySelectorAll('.c.ed').forEach(c => {
     const j = c.dataset.i % 7, s = sl[j];
     c.querySelector('.lt').outerHTML = inSquare(s, col);
     c.classList.toggle('sel', all && !!s);
-    c.classList.toggle('cur', on && !all && j === Math.min(n, 6));
-    c.classList.toggle('end', n > 6);
+    c.classList.toggle('cur', on && !all && j === at);
+    c.classList.toggle('end', !!sl[at]);
   });
   const x = app.querySelector('.x'), last = [...app.querySelectorAll('.grid:not(.ghost) .c.ed')].filter(c => c.offsetParent).at(-1);
   if (!x || !last) return;
@@ -351,22 +389,26 @@ async function load() {
   if (d.slug !== S.slug) return location.reload();  // opened by a name-address the first look-up missed: again, with its colours
   S.start = d.start;
   S.days = d.days;
-  [S.maker, S.fuse, S.endAt] = [d.maker, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the maker's row id (the next row's once they left)
-  if (document.activeElement !== tinput) [S.title, S.alias, tinput.value] = [d.title || '', d.alias || null, d.title || ''];
+  S.maker = d.maker === undefined ? d.rows[0]?.id ?? null : d.maker;  // the maker's row id (the next row's once they left); copies kept before it was sent: the first row
+  if (!fuseSend) [S.fuse, S.endAt] = lit = [d.fuse || 0, d.left == null ? 0 : d.at + d.left * 1000];  // not while a tap on the candle waits to go
+  if (document.activeElement !== tinput) [S.title, S.alias, tinput.value, hasTitle] = [d.title || '', d.alias || null, d.title || '', d.title || ''];
   goTo();  // the address bar shows the name-address while there is one
   shelve(S.slug, S.title);
-  S.mine = JSON.parse(localStorage.getItem(store()) || 'null');
-  const me = S.mine && d.rows.find(r => r.id === S.mine.id);
-  if (S.mine && !me) S.mine = null;  // not in this copy (an old one, or a race with joining): the key stays for the next
-  S.rows = d.rows.filter(r => r !== me);
-  if (me) [S.name, S.mask, S.no, input.value, named] = [me.name, me.mask, me.no || 0, me.name, me.name];
-  if (me && S.mine.pend) ({ name: S.name, mask: S.mask, no: S.no } = S.mine.pend, input.value = S.name);  // changed offline, not sent yet
+  // Only this device changes my row, so what it last kept (pend: not yet sent; row: the last the server took) beats the answer,
+  // which may be an old copy, or older than a tap made while it was on its way.
+  S.mine = kept(store());
+  const me = S.mine && d.rows.find(r => r.id === S.mine.id), my = S.mine && (S.mine.pend || S.mine.row || me);
+  if (!my) S.mine = null;  // not in this answer and nothing kept (an old copy, or a race with joining): the key stays for the next
+  S.rows = d.rows.filter(r => r.id !== S.mine?.id);
+  named = me?.name || my?.name || named;
+  if (my) [S.mask, S.no] = [my.mask, my.no || 0];
+  if (my && document.activeElement !== input) [S.name, input.value] = [my.name, my.name];  // not while the name is being typed
   render();
-  if (me && S.mine.pend) saveMine();
+  if (S.mine?.pend) clearTimeout(timer), saveMine();
 }
 
 function forget() {
-  localStorage.removeItem(store());
+  disk(l => l.removeItem(store()));
   S.mine = null;
 }
 
@@ -389,19 +431,27 @@ async function render() {
   for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
   h += cells(S.mask, S.no, true, S.name);
   h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');  // always, so nothing below moves
-  const shelfOpen = app.querySelector('.shelf');
-  app.innerHTML = `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
+  const fk = focusKey(document.activeElement);
+  // What's in use stays: the name and title inputs (a phone keyboard stays open mid-word), an open shelf, the firecracker's menu.
+  for (const c of [...app.children]) if (c !== input && c !== tinput && !c.matches('.shelf, .boom-menu')) c.remove();
+  app.insertAdjacentHTML('afterbegin', `<button class="roll" aria-label="Random name">${WHEEL}</button><div class="grid p${S.week}">${h}</div><div class="bar"><button class="kept" aria-label="Schedules">${BOX}</button><div class="dots" style="width:${S.days / 7 * 40}px"></div>`
     + `<button class="anew" aria-label="New schedule">${NEW}</button></div><button class="go" hidden></button>`
     + (S.mine ? `<button class="x" aria-label="Remove" hidden>${svg('x')}</button>` : '')
-    + '<div class="ttl"></div>';
-  app.append(input, tinput, ...(shelfOpen ? [shelfOpen] : []));  // an open shelf stays open (back from pasting a link)
+    + '<div class="ttl"></div>');
+  if (!input.isConnected) app.append(input, tinput);
+  if (press?.[2]) tapped = press[2] = app.querySelector(`.c.ed[data-i="${press[2].dataset.i}"]`);  // a press across this lands on the new square
   showTitle();
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';  // a new page keeps the wheel where it was
   showName();
   markWork();
   sync();
   placeFuse();
+  if (app.querySelector('.shelf')) behind(true);
+  if (fk) app.querySelector(fk)?.focus({ preventScroll: true });
 }
+// A focused control is rebuilt with the page: this finds its new self, so a keyboard keeps its place.
+const focusKey = el => el?.tagName === 'BUTTON' && app.contains(el) && !el.closest('.shelf, .boom-menu')
+  && (el.dataset.week ? `[data-week="${el.dataset.week}"]` : `button.${el.classList[0]}${el.dataset.i ? `[data-i="${el.dataset.i}"]` : ''}`);
 
 // The self-destruct: a candle in the top right corner. Its maker taps it on through off, 59 seconds, a day, a week and 30 days.
 // Its size says which: a week is one band of wax, 30 days four, a day and 59 seconds shorter stubs. Lit, it melts down as the time
@@ -410,7 +460,7 @@ const FUSES = [0, 59, 86400, 604800, 2592000], TALL = [60, 5, 9, 15, 60], WAX = 
 const FUSE_SAY = ['Schedule autodelete off', 'Schedule autodeletes in 59 seconds', 'Schedule autodeletes in 1 day',
   'Schedule autodeletes in 1 week', 'Schedule autodeletes in 30 days'];  // flashed under the candle when its maker taps it
 const FUSE_LABEL = ['No self-destruct', 'Deletes in 59 seconds', 'Deletes in a day', 'Deletes in a week', 'Deletes in 30 days'];
-let fuseQ = Promise.resolve(), fuseT = 0;
+let fuseQ = Promise.resolve(), fuseT = 0, fuseSend = 0, lit = [0, 0];  // lit: [fuse, endAt] as the server has it
 function candle(k) {
   const h = TALL[k], top = 78 - h, total = FUSES[k] * 1000, left = Math.max(0, S.endAt - Date.now());
   let wax = `<rect x="12" y="${top}" width="16" height="${h}" fill="${ok(...WEDGE[WAX[k]])}"/>`;
@@ -426,8 +476,8 @@ function candle(k) {
 function placeFuse() {
   clearTimeout(fuseT);
   const ms = S.fuse && S.endAt - Date.now();
-  if (ms && ms < 2 ** 31 - 1) fuseT = setTimeout(() => navigator.onLine && load(), Math.max(0, ms) + 300);  // shortcut: a page open over 24 days won't see it go; coming back to it will
-  const maker = !!S.slug && S.mine?.id === S.maker, k = Math.max(0, FUSES.indexOf(S.fuse));
+  if (ms > 0 && ms < 2 ** 31 - 1) fuseT = setTimeout(load, ms + 300);  // shortcut: a page open over 24 days won't see it go; coming back to it will
+  const maker = isMaker(), k = Math.max(0, FUSES.indexOf(S.fuse));
   let el = app.querySelector('.fuse');
   if (!maker && !S.fuse) return el?.remove();
   if (el?.tagName !== (maker ? 'BUTTON' : 'DIV')) {
@@ -453,7 +503,11 @@ function openBoom() {
   app.insertAdjacentHTML('beforeend', `<div class="boom-menu"><button class="cracker" aria-label="Delete now">${CRACKER}</button></div>`);
   app.querySelector('.cracker').focus();
 }
-const closeBoom = () => app.querySelector('.boom-menu')?.remove();
+function closeBoom() {
+  const m = app.querySelector('.boom-menu'), had = m?.contains(document.activeElement);
+  m?.remove();
+  if (had) app.querySelector('button.fuse')?.focus({ preventScroll: true });  // a keyboard goes back to the candle
+}
 async function blowUp(fc) {
   try {
     await api('DELETE', '/' + S.slug, null, S.mine?.tok);
@@ -461,8 +515,11 @@ async function blowUp(fc) {
     if (e !== 404) return closeBoom();  // still there: nothing goes off
   }
   clearTimeout(timer);
+  clearTimeout(fuseSend);
+  fuseSend = 0;
   forget();
   shelve(S.slug);
+  api('GET', '/' + S.slug).catch(() => {});  // a 404 now: sw.js drops its copy, so it doesn't come back offline
   const r = fc.getBoundingClientRect(), m = app.getBoundingClientRect();
   closeBoom();
   app.insertAdjacentHTML('beforeend', `<i class="blast" style="left:${r.left + r.width / 2 - m.left}px;top:${r.top + r.height / 2 - m.top}px"></i>`);
@@ -506,9 +563,14 @@ app.addEventListener('pointerdown', e => {
   fuseHold = setTimeout(() => { fuseHeld = true; navigator.vibrate?.(12); openBoom(); }, 450);
 });
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { fuseDown = false; clearTimeout(fuseHold); clearTimeout(titleHold); });
+let downAt = [0, 0];  // sliding off the candle or the title is no hold (ui-31)
+addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY], true);
+addEventListener('pointermove', e => Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 10 && (clearTimeout(fuseHold), clearTimeout(titleHold)));
+// With a mouse, the link toggle beside a title being written would vanish as the press takes focus from it (ui-7).
+app.addEventListener('mousedown', e => document.activeElement === tinput && e.target.closest('.alias') && e.preventDefault());
 
 function lightFuse() {
-  const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length], tok = S.mine.tok;
+  const f = S.fuse = FUSES[(FUSES.indexOf(S.fuse) + 1) % FUSES.length];
   S.endAt = f && Date.now() + f * 1000;
   placeFuse();
   app.querySelectorAll('.tt').forEach(e => e.remove());
@@ -517,7 +579,17 @@ function lightFuse() {
   t.addEventListener('animationend', () => t.remove());
   // 59 seconds ticks to 58 with the real countdown, a second after the tap, before it goes (a longer flash for that one)
   if (f === 59) t.style.animationDuration = '1.9s', setTimeout(() => t.innerHTML = text('Schedule autodeletes in 58 seconds'), 1000);
-  fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).catch(() => load());  // one at a time, so the last tap wins
+  clearTimeout(fuseSend);
+  fuseSend = setTimeout(sendFuse, 600);  // only where the candle comes to rest goes: off, 59 s, a day never sends the 59 s
+}
+function sendFuse() {  // the setting waiting to go, now (leaving the page, a new schedule)
+  const tok = S.mine?.tok;
+  if (!fuseSend || !tok) return fuseQ;
+  clearTimeout(fuseSend);
+  fuseSend = 0;
+  const f = S.fuse, end = S.endAt;
+  return fuseQ = fuseQ.then(() => api('PUT', '/' + S.slug, { fuse: f }, tok)).then(() => { lit = [f, end]; },
+    () => { if (!fuseSend && S.fuse === f) [S.fuse, S.endAt] = lit, placeFuse(); });  // not saved: the candle shows what the server has
 }
 
 // Everything that follows from the current state without rebuilding the page.
@@ -540,6 +612,8 @@ function sync() {
     const i = s.dataset.i;
     s.style.setProperty('--f', count[i] / total);
     s.classList.toggle('best', top[i]);
+    s.setAttribute('role', 'img');
+    s.setAttribute('aria-label', `${cols[i].label}: ${count[i]} of ${total}${top[i] ? ', best day' : ''}`);
   });
   const go = app.querySelector('.go'), ready = normalize(S.name) && (S.mask || S.no);
   go.dataset.act = S.mine ? '' : S.slug ? (ready ? 'save' : '') : normalize(S.name) && !making && document.activeElement !== input ? 'create' : '';  // once you're in, the moving link is the way to share; 'create' only if making it failed
@@ -553,9 +627,24 @@ function changed() {
   if (!S.slug && !making && normalize(S.name) && document.activeElement !== input) create();  // the name alone makes it, marked days or not
   sync();
   if (S.mine) {
+    // Kept at the tap, so leaving at once, a failed save or a refresh landing loses nothing. A turning wheel's passing name isn't mine yet.
+    const name = normalize(mode === 'rest' || document.activeElement === input ? S.name : before) || named;
+    if (name) S.mine.pend = { name, mask: S.mask, no: S.no }, keepMine();
     clearTimeout(timer);
     timer = setTimeout(saveMine, 600);
   }
+}
+const keepMine = () => keep(store(), S.mine);
+function settled(k, row) {  // the server has this row: kept as the last it took, and no longer waiting unless something newer is
+  const m = k === store() && S.mine || kept(k);
+  if (!m) return;
+  if (JSON.stringify(m.pend) === JSON.stringify(row)) delete m.pend;
+  m.row = row;
+  keep(k, m);
+}
+function refused(k) {  // the server won't take what's waiting (a name it refuses, say): stop sending it, keep the last row it took
+  const m = k === store() && S.mine || kept(k);
+  if (m) delete m.pend, keep(k, m);
 }
 
 let saveQ = Promise.resolve(), named = '';  // named: my name as the server has it, used while the field is emptied
@@ -564,22 +653,28 @@ function saveMine() {  // one at a time, in order, so an older save never lands 
   return saveQ = saveQ.then(send).catch(e => self.report?.('save', e));  // a fault here never stops the saves after it
 }
 async function send() {
-  const name = normalize(S.name) || named;
-  if (!name || !S.mine) return;
-  const row = { name, mask: S.mask, no: S.no }, mine = S.mine, keep = () => localStorage.setItem(store(), JSON.stringify(mine));
+  const { id, tok, pend: row } = S.mine || {};
+  if (!row) return;
   try {
-    await api('PUT', `/${S.slug}/rows/${mine.id}`, row, mine.tok);
-    named = name;
-    if (mine.pend) delete mine.pend, keep();
+    await api('PUT', `/${S.slug}/rows/${id}`, row, tok);
+    named = row.name;
+    if (S.mine?.id === id) settled(store(), row);
   } catch (e) {
     if (e === 403 || e === 404) { forget(); load(); return; }
-    mine.pend = row;  // offline, or the server failed: kept on this device, sent when the connection is back or the page comes back
-    keep();
-    oops();
+    if (e === 400) { refused(store()); load(); return; }
+    oops();  // offline, or the server failed: it stays kept, and goes when the connection or the page comes back
+  }
+}
+// Changes kept for other schedules (made offline, or left before they went) go when a page opens and when the connection is back.
+async function sendKept() {
+  for (const k of disk(l => Object.keys(l)) || []) {
+    const m = /^ftm:[A-Za-z0-9]{10}$/.test(k) && k !== store() && kept(k);
+    if (m?.pend) await api('PUT', `/${k.slice(4)}/rows/${m.id}`, m.pend, m.tok)
+      .then(() => settled(k, m.pend), e => e === 403 || e === 404 ? disk(l => l.removeItem(k)) : e === 400 && refused(k));
   }
 }
 // The connection is back (an event, not a timer): send what was changed offline, or make the schedule that couldn't be made.
-addEventListener('online', () => !S.slug || S.mine?.pend ? changed() : !timer && load());  // and others' rows, or a page that couldn't load
+addEventListener('online', () => { S.slug ? load() : app.querySelector('.roll') && changed(); sendKept(); });  // and others' rows, or a page that couldn't load
 
 function oops() {
   const go = app.querySelector('.go');
@@ -629,21 +724,30 @@ function slug() {
   return s;
 }
 
+function fresh() {  // a new schedule's page left open past midnight: today is its first day again, and marks stay on their dates
+  const now = iso(new Date()), n = Math.round((Date.parse(now) - Date.parse(S.start)) / 864e5);
+  if (S.slug || making || !n || !app.querySelector('.roll')) return;
+  const to = m => Math.abs(n) > 27 ? 0 : n > 0 ? m >> n : m << -n & 0xfffffff;
+  [S.start, S.mask, S.no] = [now, to(S.mask), to(S.no)];
+  render();
+}
 // A new schedule gets its link the moment the wheel gives it a name, with no tap.
 async function create() {
   if (making) return;
+  fresh();
   making = true;
   const s = SEED, sent = [S.name, S.mask, S.no];
   try {
     const r = await api('POST', '', { slug: s, start: S.start, days: S.days, name: normalize(S.name), mask: S.mask, no: S.no, tok: TOK });
     S.slug = s;
     made = true;
-    S.mine = { id: r.id, tok: r.tok };
+    S.mine = { id: r.id, tok: r.tok, row: { name: normalize(sent[0]), mask: sent[1], no: sent[2] } };
     S.maker = r.id;
-    localStorage.setItem(store(), JSON.stringify(S.mine));
+    keepMine();
     history.replaceState(null, '', '/s/' + s);
     shelve(s, '');
     render();
+    api('GET', '/' + s).catch(() => {});  // so sw.js keeps a copy of it for offline
     if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) changed();  // marked while it was on its way: save that too
   } catch (e) {
     if (e === 409) SEED = slug();  // that address was taken (all but impossible): the retry takes another, and other colours
@@ -660,11 +764,12 @@ async function act(go) {
   const sent = [S.name, S.mask, S.no];
   try {
     const r = await api('POST', `/${S.slug}/rows`, { name: normalize(S.name), mask: S.mask, no: S.no, tok: TOK });
-    S.mine = { id: r.id, tok: r.tok };
+    S.mine = { id: r.id, tok: r.tok, row: { name: normalize(sent[0]), mask: sent[1], no: sent[2] } };
     if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) S.mine.pend = { name: normalize(S.name), mask: S.mask, no: S.no };  // tapped on the way: load() sends it
-    localStorage.setItem(store(), JSON.stringify(S.mine));
+    keepMine();
     await load();
-  } catch {
+  } catch (e) {
+    if (e === 404) return load();  // deleted meanwhile: off to a new schedule, as everywhere else
     go.disabled = false;
     oops();
   }
@@ -704,7 +809,7 @@ const under = () => ((Math.floor(-th / STEP) % 8) + 8) % 8;  // the wedge under 
 function turned() {
   app.querySelector('.wheel .spin').style.rotate = th + 'deg';
   const n = names[under()];
-  if (n && n !== S.name) { S.name = input.value = n; showName(); }
+  if (n && n !== S.name && document.activeElement !== input) { S.name = input.value = n; showName(); }
 }
 function landed() {
   if (S.name === before) return;
@@ -840,7 +945,7 @@ function land() {  // the slide is over: the grid itself shows the new week wher
 function setWeek(w) {
   if (landing) land();
   const g = grid(), f = document.activeElement?.closest?.('.c.ed'), was = S.week;
-  if (!g) return;
+  if (!g || app.querySelector('.shelf')) return;
   w = Math.max(0, Math.min(w, S.days / 7 - 1));
   if (w === was) move(0);  // no week that way, or not far enough: back into place
   else {
@@ -875,8 +980,9 @@ app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's 
   openBoom();
 });
 app.addEventListener('pointerdown', e => {
+  if (!e.isPrimary) return;  // a second finger: no tap, no swipe, no hold of its own
   xDown = !!e.target.closest('.x');  // the x stays while my name loses focus to it
-  if (e.button || e.target.closest('button:not(.c)')) return press = null;
+  if (e.button || e.target.closest('button:not(.c), .shelf')) return press = null;
   const c = e.target.closest('.c.ed'), sliding = !!landing;
   if (sliding) land();  // a slide still running ends now; a tap during it marks nothing, the days moved under it
   if (c) {
@@ -891,7 +997,7 @@ app.addEventListener('pointerdown', e => {
 });
 addEventListener('pointermove', e => {
   const g = grid();
-  if (!press || !g) return;
+  if (!press || !g || !e.isPrimary) return;
   const dx = e.clientX - press[0], dy = e.clientY - press[1];
   if (Math.hypot(dx, dy) > 10) clearTimeout(holdT);
   if (holding) return;
@@ -911,7 +1017,7 @@ const letGo = () => {  // ends a drag; true if there was one
   return was;
 };
 addEventListener('pointerup', e => {
-  if (!press) return;
+  if (!press || !e.isPrimary) return;
   const [x, y, c] = press, dx = e.clientX - x, dy = e.clientY - y, dragged = letGo();
   press = null;
   clearTimeout(holdT);
@@ -928,7 +1034,8 @@ addEventListener('pointerup', e => {
   else if (dragged) setWeek(S.week);
   else if (c && Math.hypot(dx, dy) < 12) step(c);
 });
-addEventListener('pointercancel', () => {
+addEventListener('pointercancel', e => {
+  if (!e.isPrimary) return;
   press = null;
   clearTimeout(holdT);
   if (holding) { holding = false; showName(); }
@@ -973,18 +1080,19 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.kept')) {
     openShelf();
   } else if (b.matches('.order')) {  // the other order, kept on this device
-    localStorage.setItem(SORT, localStorage.getItem(SORT) === 'new' ? 'used' : 'new');
+    keep(SORT, disk(l => l.getItem(SORT)) === 'new' ? 'used' : 'new');
     b.closest('.shelf').remove();
     openShelf();
     app.querySelector('.shelf .order').focus({ preventScroll: true });
   } else if (b.matches('.wday')) {
     const w = workDays(), g = +b.dataset.g, on = !w.has(g);
     on ? w.add(g) : w.delete(g);
-    localStorage.setItem(WORK, JSON.stringify([...w]));
+    keep(WORK, [...w]);
     b.setAttribute('aria-pressed', on);
     markWork();
   } else if (b.matches('.shut')) {
     b.closest('.shelf').remove();
+    behind(false);
     app.querySelector('.kept')?.focus({ preventScroll: true });
   } else if (b.matches('.tell')) {  // a schedule's link from the shelf; the words only if the copy worked
     const a = b.previousElementSibling, s = b.dataset.s;
@@ -1017,6 +1125,7 @@ app.addEventListener('click', async e => {
   } else if (b.matches('.anew')) {  // a new schedule, once mine is saved
     if (making) return;
     if (timer) { clearTimeout(timer); await saveMine(); }
+    await sendFuse();
     location.href = '/';
   } else if (b.matches('.go')) {
     act(b);
@@ -1032,16 +1141,23 @@ app.addEventListener('click', async e => {
 });
 // Coming back to the page (or the app, which shows this live site) is an event, never a timer: if a new version has gone
 // live since it loaded, it reloads, unless something of yours is unsaved; otherwise others' rows refresh.
-let commit = null;
+let commit;  // undefined until the first /health answers; null if it failed (opened offline, say)
 const live = () => fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
 live().then(c => commit = c);
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) return timer && (clearTimeout(timer), saveMine());  // leaving: a change still waiting goes now (keepalive)
+  if (document.hidden) {  // leaving: whatever is waiting goes now (keepalive)
+    sendFuse();
+    if (timer || S.mine?.pend) clearTimeout(timer), saveMine();
+    return;
+  }
   const c = await live();
   await saveQ;
-  if (c && commit && c !== commit && !timer && !making && (S.mine || !(S.mask || S.no))) return location.reload();
+  // A new version: reload, by the code (a name-address may have changed meanwhile). A page that never learned its own version reloads too.
+  if (c && commit !== undefined && c !== commit && !timer && !making && (S.mine || !(S.mask || S.no)))
+    return S.slug ? location.replace('/s/' + S.slug) : location.reload();
   commit ||= c;
-  if (S.slug && !timer) load();
+  if (S.slug) load();
+  else fresh();
 });
 
 async function palette() {
@@ -1056,7 +1172,9 @@ async function palette() {
   app.innerHTML = `<div class="pal">${h}</div>`;
 }
 
-navigator.serviceWorker?.register('/sw.js');  // offline: sw.js
+navigator.serviceWorker?.register('/sw.js').catch(() => {});  // offline: sw.js
+navigator.serviceWorker?.addEventListener('controllerchange', () => S.slug && api('GET', '/' + S.slug).catch(() => {}));  // a first visit read it before the worker was there to keep it
+sendKept();
 const path = location.pathname;
 if (path === '/palette') palette();
 else if (path.startsWith('/s/')) {

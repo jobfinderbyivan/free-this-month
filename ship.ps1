@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Ship a change: run the tests, commit, push to GitHub (every push to main deploys on Railway once it is connected).
+  Ship a change: run the tests, commit, push to GitHub (every push to main deploys on Railway).
   It ends after the push on purpose: Railway gives this PC no event to wait on, so nothing here polls.
 .EXAMPLE
   ship.cmd "Redraw the ampersand"
@@ -31,5 +31,5 @@ if (git status --porcelain) {
 git push
 if ($LASTEXITCODE -ne 0) { exit 1 }
 $sha = (git rev-parse --short=7 HEAD).Trim()
-Write-Host "Pushed $sha. Once Railway is connected it builds and swaps it in within a few minutes."
-Write-Host "Confirm later: https://freethismonth.windthorndevelopment.com/health shows commit $sha."
+Write-Host "Pushed $sha. Railway builds it, runs the server tests and swaps it in within a few minutes."
+Write-Host "Confirm later: https://whenrufree-production.up.railway.app/health shows commit $sha (the subdomain isn't set up yet)."

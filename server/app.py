@@ -8,7 +8,8 @@ Privacy: no accounts, cookies or access logs. Errors are logged to stderr (Railw
 version, never an address, name, title, token or schedule code; pages report theirs to POST /api/log (site/report.js). Stored: slug, start date, length, its title and name-address if its maker gave them,
 its self-destruct, and per person the name, the days,
 a SHA-256 of their edit token and two timestamps. IP addresses live only in the in-memory rate limits.
-A schedule is deleted 30 days after its last day.
+A schedule is deleted 30 days after its last day, or when its self-destruct runs out: at the next save anywhere, or as soon
+as someone asks for it after that.
 """
 import datetime
 import hashlib
@@ -20,6 +21,8 @@ import os
 import re
 import secrets
 import shutil
+import signal
+import socket
 import sqlite3
 import sys
 import threading
@@ -33,13 +36,14 @@ from urllib.parse import urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(os.path.dirname(HERE), "site")
 DATA_DIR = os.environ.get("DATA_DIR") or HERE
-DB_PATH = os.environ.get("FREE_DB") or os.path.join(DATA_DIR, "free.db")
+DB_PATH = os.path.abspath(os.environ.get("FREE_DB") or os.path.join(DATA_DIR, "free.db"))
 COMMIT = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:7] or "local"
 # Only its own files. font-src 'none': every letter on screen is drawn by site/glyphs.js.
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'none'; "
        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 MAX_BODY = 4096
 MAX_CONNS = 100
+DEADLINE = 30         # seconds a connection may take in all, however it trickles
 MAX_SCHEDULES = 200000
 MAX_PEOPLE = 121         # rows per schedule: one for each of the wheel's names (NAMES in site/app.js)
 MAX_NAME = 24            # non-space characters, as site/icon.js counts them
@@ -48,7 +52,7 @@ TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
 # test/qa.py sets QA=1: the QA page (test/qa.html, test/qa.js) is served at /qa and may hold the app in a frame. Never in production.
 QA = os.environ.get("QA") == "1"
 QA_FILES = {"/qa": ("qa.html", "text/html; charset=utf-8"), "/qa.js": ("qa.js", "text/javascript")}
-LIMITS = {"create": (10, 60), "row": (30, 60), "read": (240, 60), "log": (20, 600)}  # per client address, in memory only
+LIMITS = {"create": (10, 60), "row": (300, 60), "read": (240, 60), "log": (20, 600)}  # per client address, in memory only
 log = logging.getLogger("freethismonth")
 # A page's error report: these fields only, each cut to its length, and any schedule's code or name-address in a path blanked.
 REPORT = {"kind": 24, "msg": 300, "at": 200, "app": 5}
@@ -114,6 +118,7 @@ def init_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with db() as con:
         con.executescript(SCHEMA)
+        con.execute("BEGIN IMMEDIATE")  # after executescript, which commits: an upgrade cut short is undone, and done again next start
         if "nomask" not in [c[1] for c in con.execute("PRAGMA table_info(people)")]:  # databases made before the no-days
             con.execute("ALTER TABLE people ADD COLUMN nomask INTEGER NOT NULL DEFAULT 0")
         if "doom" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # and before the self-destruct
@@ -130,13 +135,21 @@ def init_db():
         con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
 
 
+def mark(c):
+    return unicodedata.category(c).startswith("M")
+
+
+def allowed(c):
+    return c in SPECIALS or unicodedata.category(c)[0] in "LM"
+
+
 def clean_name(s):
-    """The display name, or None. Same rules as site/icon.js: NFKC, collapsed spaces, letters, digits and ten specials."""
+    """The display name, or None. As site/icon.js: NFKC, collapsed spaces, letters (with their marks), digits and ten specials."""
     if not isinstance(s, str):
         return None
     s = " ".join(unicodedata.normalize("NFKC", s).split())
     chars = [c for c in s if c != " "]
-    if not 1 <= len(chars) <= MAX_NAME or any(not (c in SPECIALS or unicodedata.category(c).startswith("L")) for c in chars):
+    if not 1 <= len(chars) <= MAX_NAME or not all(map(allowed, chars)) or all(map(mark, chars)):
         return None
     return s
 
@@ -146,7 +159,7 @@ def clean_title(s):
     if not isinstance(s, str):
         return None
     s = " ".join(unicodedata.normalize("NFKC", s).split())
-    if len(s) > MAX_TITLE or any(not (c == " " or c in SPECIALS or unicodedata.category(c).startswith("L")) for c in s):
+    if len(s) > MAX_TITLE or not all(c == " " or allowed(c) for c in s):
         return None
     return s
 
@@ -202,7 +215,8 @@ def allow(bucket, ip, now=None):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    timeout = 10  # seconds a client may stall mid-request (slowloris)
+    timeout = 10  # seconds a single read may stall; DEADLINE (Server) bounds the whole connection
+    path, headers = "", {}  # a request line too broken to parse still gets its error page, not a crash in end_headers
     extensions_map = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html"}
 
     def __init__(self, *a, **kw):
@@ -230,6 +244,34 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        try:
+            urlsplit(self.path)
+        except ValueError:  # e.g. "http://[": a bad request, not a traceback
+            self.send_error(400)
+            return False
+        return True
+
+    def send_head(self):
+        try:
+            path = self.translate_path(self.path)
+            ims = self.headers.get("If-Modified-Since")
+            if ims and os.path.isfile(path) and ims != self.date_time_string(os.path.getmtime(path)):
+                del self.headers["If-Modified-Since"]  # 304 only for this very file: after a rollback the file is older, and must be sent
+            return super().send_head()
+        except ValueError:  # a path no file can have (an embedded null, a lone surrogate): not found
+            self.send_error(404)
+            return None
+
+    def static(self):
+        return super().do_HEAD() if self.command == "HEAD" else super().do_GET()
+
+    def send(self, body):
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
     def reply(self, code, obj=None):
         body = json.dumps(obj if obj is not None else {}).encode()
         self.send_response(code)
@@ -237,7 +279,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.send(body)
 
     def body(self):
         if not (self.headers.get("Content-Type") or "").startswith("application/json"):  # other pages can't send JSON unasked
@@ -302,12 +344,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            return self.wfile.write(body)
+            return self.send(body)
         if PAGE.match(path):
             self.path = "/index.html"
-            return super().do_GET()
+            return self.static()
         if not path.startswith("/api/"):
-            return super().do_GET()
+            return self.static()
         m = R_GET.match(path)
         if not m:
             return self.reply(404, {"error": "not found"})
@@ -318,15 +360,29 @@ class Handler(SimpleHTTPRequestHandler):
                 s = con.execute("SELECT slug, start, days, fuse, doom, title, alias, maker FROM schedules WHERE (slug=? OR alias=? COLLATE NOCASE) "
                                 "AND %s ORDER BY slug=? DESC LIMIT 1" % LIVE, (m[1], m[1], m[1])).fetchone()
                 rows = s and con.execute("SELECT id, name, mask, nomask FROM people WHERE slug=? ORDER BY id", (s[0],)).fetchall()
+                dead = not s and con.execute("SELECT 1 FROM schedules WHERE slug=? OR alias=? COLLATE NOCASE", (m[1], m[1])).fetchone()
         except Exception:
             log.exception("read failed")
             return self.reply(500, {"error": "server error"})
         if not s:
+            if dead:
+                self.clear_out()  # before the answer, so whoever asks next finds it gone from disk too
             return self.reply(404, {"error": "not found"})
         # left: seconds until it self-destructs, so a page's clock being off doesn't matter. maker: the maker's row id (null while no one's in).
         self.reply(200, {"slug": s[0], "start": s[1], "days": s[2], "fuse": s[3] or 0, "left": s[4] and s[4] - int(time.time()),
                          "title": s[5] or "", "alias": s[6], "maker": s[7],
                          "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
+
+    def do_HEAD(self):  # monitors and link checkers: what GET would say, without the body
+        self.do_GET()
+
+    def clear_out(self):
+        """It ran out (self-destructed or expired) and nobody has saved anything since: delete it now, names and days with it."""
+        try:
+            with db(True) as con:
+                expire(con)
+        except Exception:
+            log.exception("clear-out failed")
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -524,10 +580,15 @@ class Handler(SimpleHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # a link opened by a group at once: socketserver's 5 drops connections, and phones wait a second to retry
     slots = threading.BoundedSemaphore(MAX_CONNS)
+    warned = float("-inf")
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):  # over the cap: drop, do not queue
+            if time.monotonic() - self.warned > 60:  # once a minute at most; only the accept loop runs this
+                self.warned = time.monotonic()
+                log.warning("over %d connections: turning visitors away", MAX_CONNS)
             return self.shutdown_request(request)
         try:
             super().process_request(request, client_address)
@@ -540,10 +601,21 @@ class Server(ThreadingHTTPServer):
             log.exception("request failed")
 
     def process_request_thread(self, request, client_address):
+        cut = threading.Timer(DEADLINE, self.cut, (request,))  # a client trickling a byte at a time can't hold a slot for hours
+        cut.daemon = True
+        cut.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            cut.cancel()
             self.slots.release()
+
+    @staticmethod
+    def cut(request):
+        try:
+            request.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 def make_server(port=8000, host=None):
@@ -554,6 +626,7 @@ def make_server(port=8000, host=None):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s " + COMMIT + " %(message)s")  # stderr; Railway adds the time
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # a deploy's stop signal ends it at once (as process 1 it is otherwise ignored)
     port = int(os.environ.get("PORT", "8000"))
     srv = make_server(port)
     print("Free This Month on http://localhost:%d  (data in %s)" % (port, DB_PATH))

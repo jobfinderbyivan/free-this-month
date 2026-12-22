@@ -21,6 +21,8 @@ F.addEventListener('load', () => {  // every page the frame loads, the app's own
   tick();
 });
 
+addEventListener('storage', tick);  // the frame's page writing its storage (an edit key, a change waiting) is a change too
+
 function until(cond, what, ms = 20000) {
   return new Promise((ok, no) => {
     const t = setTimeout(() => { bus.removeEventListener('tick', check); no(new Error('timed out waiting for ' + what)); }, ms);
@@ -95,16 +97,60 @@ const steps = [
     await sent('PUT', '/api/schedules/' + slug, from);
     eq((await get(slug)).title, 'QA Trip b', 'the stored title (the < and > are dropped)');
   }],
-  ['the candle steps off, 59 seconds, a day, and back to off, the last tap winning', async () => {
-    const saves = (from, n, what) => until(() => reqs.slice(from).filter(r => r.m === 'PUT' && r.u.endsWith(slug) && r.s).length >= n, what);
+  ['the candle steps off, 59 seconds, a day, and back to off, only where it rests being sent', async () => {
+    const saves = from => reqs.slice(from).filter(r => r.m === 'PUT' && r.u.endsWith(slug) && r.s);
     let from = reqs.length;
-    for (let i = 0; i < 2; i++) $('.fuse').click();  // off -> 59 s -> a day, sent one after the other
-    await saves(from, 2, 'two fuse saves');
+    for (let i = 0; i < 2; i++) $('.fuse').click();  // off -> 59 s -> a day: the 59 s never goes
+    await until(() => saves(from).length, 'the fuse save');
+    eq(saves(from).length, 1, 'one save for two taps');
     eq((await get(slug)).fuse, 86400, 'fuse');
     from = reqs.length;
     for (let i = 0; i < 3; i++) $('.fuse').click();  // a week, 30 days, off
-    await saves(from, 3, 'three more fuse saves');
+    await until(() => saves(from).length, 'the next fuse save');
     eq((await get(slug)).fuse, 0, 'fuse back off');
+  }],
+  ['a stale copy of the schedule never undoes days already saved', async () => {
+    await tap(day(2), ['PUT', `/rows/${maker.id}`]);  // days 2 and 3 now saved
+    const d = await get(slug), old = { ...d, rows: d.rows.map(r => ({ ...r, mask: 0, no: 0 })) };  // as an offline copy kept before them
+    const real = W.fetch, g = $('.grid:not(.ghost)');
+    let served = false;
+    W.fetch = (u, o = {}) => (o.method || 'GET') === 'GET' && String(u).endsWith('/api/schedules/' + slug)
+      ? (served = true, Promise.resolve(new W.Response(JSON.stringify(old), { headers: { 'Content-Type': 'application/json' } })))
+      : real(u, o);
+    try {
+      D.dispatchEvent(new W.Event('visibilitychange'));  // coming back to the page reads the schedule again
+      await until(() => served && $('.grid:not(.ghost)') !== g, 'the page redrawn from the old copy');
+    } finally { W.fetch = real; }
+    if (!day(2).classList.contains('yes') || !day(3).classList.contains('yes')) throw new Error('my saved days vanished under the old copy');
+    await tap(day(4), ['PUT', `/rows/${maker.id}`]);
+    eq((await get(slug)).rows[0].mask, 0b11100, 'stored after one more tap');
+  }],
+  ['the hosting edge\'s own 404 is an outage: the change and the edit key stay, and go once it is back', async () => {
+    const k = 'ftm:' + slug, real = W.fetch;
+    let tried = false;
+    W.fetch = (u, o = {}) => String(u).includes('/api/schedules/') ? (tried = true, Promise.resolve(new W.Response(
+      '{"status":"error","code":404,"message":"Application not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } }))) : real(u, o);
+    try {
+      day(5).click();
+      await until(() => tried && $('.go').classList.contains('err'), 'the save to fail');
+    } finally { W.fetch = real; }
+    const kept = JSON.parse(localStorage.getItem(k));
+    if (!kept?.tok) throw new Error('the edit key was forgotten');
+    eq(kept.pend?.mask, 0b111100, 'the change kept on the device');
+    const from = reqs.length;
+    W.dispatchEvent(new W.Event('online'));
+    await sent('PUT', `/rows/${maker.id}`, from);
+    await until(() => !JSON.parse(localStorage.getItem(k)).pend, 'the change no longer waiting');
+    eq((await get(slug)).rows[0].mask, 0b111100, 'stored once it was back');
+  }],
+  ['a change kept for another schedule goes as soon as any page opens', async () => {
+    const k = 'ftm:' + slug, m = JSON.parse(localStorage.getItem(k));
+    m.pend = { ...m.row, mask: m.row.mask | 1 << 6 };  // marked offline and never sent
+    localStorage.setItem(k, JSON.stringify(m));
+    await open('/');
+    await until(() => !JSON.parse(localStorage.getItem(k)).pend, 'the kept change to go');
+    eq((await get(slug)).rows[0].mask, 0b1111100, 'stored from the new page');
+    await open('/s/' + slug);
   }],
   ['the shelf lists it, and a work day puts a briefcase on my squares', async () => {
     $('.kept').click();

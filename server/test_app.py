@@ -3,11 +3,13 @@ import json
 import os
 import re
 import random
+import socket
 import sqlite3
 import string
 import tempfile
 import threading
 import time
+import unicodedata
 import unittest
 import urllib.error
 import urllib.request
@@ -332,6 +334,37 @@ class Api(unittest.TestCase):
             app._hits[("read", "f%d" % i)].append(0)
         self.assertTrue(app.allow("read", "newcomer", 1))  # a new visitor still gets in
         self.assertLessEqual(len(app._hits), 20001)
+
+    def test_letters_nfkc_splits_are_kept(self):  # Thai and Lao 'am' become a letter and a mark
+        self.assertEqual(app.clean_name("คำ"), unicodedata.normalize("NFKC", "คำ"))
+        self.assertIsNotNone(app.clean_title("ลำไย party"))
+        self.assertIsNone(app.clean_name("\u0301"))  # a mark alone is no name
+
+    def test_a_dead_schedule_asked_for_is_deleted(self):
+        _, made = self.create()
+        con = sqlite3.connect(app.DB_PATH)
+        with con:
+            con.execute("UPDATE schedules SET fuse=59, doom=? WHERE slug=?", (int(time.time()) - 1, made["slug"]))
+        self.assertEqual(self.json("GET", "/api/schedules/" + made["slug"])[0], 404)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM people WHERE slug=?", (made["slug"],)).fetchone()[0], 0)
+        con.close()
+
+    def test_head_and_odd_requests(self):
+        for p in ("/", "/s/AbCdE12345", "/health", "/app.js"):
+            code, _, body = self.call("HEAD", p)
+            self.assertEqual((code, body), (200, b""), p)
+        self.assertEqual(self.call("GET", "/%00")[0], 404)
+        for line in (b"GARBAGE", b"GET http://[ HTTP/1.1", b"GET / HTTP/9.9"):
+            with self.assertNoLogs("freethismonth", "ERROR"), socket.create_connection(self.srv.server_address[:2]) as c:
+                c.sendall(line + b"\r\n\r\n")
+                got = b"".join(iter(lambda: c.recv(4096), b""))
+            self.assertIn(b"Error response", got, line)
+
+    def test_a_rolled_back_file_is_sent_again(self):
+        _, h, _ = self.call("GET", "/app.js")
+        self.assertEqual(self.call("GET", "/app.js", headers={"If-Modified-Since": h["Last-Modified"]})[0], 304)
+        later = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)  # the browser's copy is newer: a rollback
+        self.assertEqual(self.call("GET", "/app.js", headers={"If-Modified-Since": later.strftime("%a, %d %b %Y %H:%M:%S GMT")})[0], 200)
 
 if __name__ == "__main__":
     unittest.main()

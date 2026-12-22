@@ -35,6 +35,7 @@ assert.ok(st.length >= 32);
 // Input filter: allowed characters only, 24 non-space characters at most.
 assert.equal(clean('Mary <3 Ann!'), 'Mary 3 Ann!');
 assert.equal([...clean('a'.repeat(30))].length, MAX);
+assert.equal(clean('Zoe\u0301 O\u2019Neil'), 'Zo\u00e9 O\'Neil');  // a separate accent joins its letter; a curly apostrophe goes straight
 
 // Every character a name may hold without a hash has a glyph, and drawing never throws.
 for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SUBS) assert.ok(GLYPHS[c], 'glyph ' + c);
