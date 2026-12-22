@@ -351,7 +351,7 @@ async function load() {
   if (d.slug !== S.slug) return location.reload();  // opened by a name-address the first look-up missed: again, with its colours
   S.start = d.start;
   S.days = d.days;
-  [S.maker, S.fuse, S.endAt] = [d.maker, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the maker's row id (null if they left)
+  [S.maker, S.fuse, S.endAt] = [d.maker, d.fuse || 0, d.left == null ? 0 : Date.now() + d.left * 1000];  // the maker's row id (the next row's once they left)
   if (document.activeElement !== tinput) [S.title, S.alias, tinput.value] = [d.title || '', d.alias || null, d.title || ''];
   goTo();  // the address bar shows the name-address while there is one
   shelve(S.slug, S.title);

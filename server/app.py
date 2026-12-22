@@ -104,6 +104,12 @@ def expire(con):
     con.execute("DELETE FROM people WHERE slug NOT IN (SELECT slug FROM schedules)")
 
 
+def hand_over(con, slug=None):
+    """A schedule whose maker left (or that has none) goes to its next row, the earliest joined; to no one while it's empty."""
+    con.execute("UPDATE schedules SET maker = (SELECT MIN(id) FROM people p WHERE p.slug = schedules.slug) "
+                "WHERE (maker IS NULL OR maker NOT IN (SELECT id FROM people))" + " AND slug=?" * bool(slug), (slug,) * bool(slug))
+
+
 def init_db():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     with db() as con:
@@ -118,7 +124,7 @@ def init_db():
             con.execute("ALTER TABLE schedules ADD COLUMN alias TEXT")
         if "maker" not in [c[1] for c in con.execute("PRAGMA table_info(schedules)")]:  # before the maker was kept by id
             con.execute("ALTER TABLE schedules ADD COLUMN maker INTEGER")
-            con.execute("UPDATE schedules SET maker = (SELECT MIN(id) FROM people p WHERE p.slug = schedules.slug)")
+        hand_over(con)  # older schedules, and any whose maker left before it was handed on
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS schedules_alias ON schedules(alias COLLATE NOCASE)")
         expire(con)
         con.execute("UPDATE schedules SET days = 28 WHERE days < 28")  # every schedule is four weeks; older ones grow to it
@@ -317,7 +323,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(500, {"error": "server error"})
         if not s:
             return self.reply(404, {"error": "not found"})
-        # left: seconds until it self-destructs, so a page's clock being off doesn't matter. maker: the maker's row id (it may have left).
+        # left: seconds until it self-destructs, so a page's clock being off doesn't matter. maker: the maker's row id (null while no one's in).
         self.reply(200, {"slug": s[0], "start": s[1], "days": s[2], "fuse": s[3] or 0, "left": s[4] and s[4] - int(time.time()),
                          "title": s[5] or "", "alias": s[6], "maker": s[7],
                          "rows": [{"id": i, "name": n, "mask": k, "no": x} for i, n, k, x in rows]})
@@ -431,6 +437,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(409, {"error": "full"})
             cur = con.execute("INSERT INTO people(slug,name,mask,nomask,tok,created,updated) VALUES(?,?,?,?,?,?,?)",
                               (slug, *row, sha(tok), now, now))
+            hand_over(con, slug)  # joining a schedule everyone has left makes you its maker
         self.reply(201, {"id": cur.lastrowid, "tok": tok})
 
     def owned(self, con, slug, rid):
@@ -455,7 +462,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     def w_settings(self, obj, slug):
-        """The maker (the schedule's first row) changes any of: its self-destruct (fuse), its title, its name-address (alias,
+        """The maker (see maker()) changes any of: its self-destruct (fuse), its title, its name-address (alias,
         null for none). A name-address another schedule has, as its own or as its slug, is taken: 409."""
         sets, out = {}, {}
         if "fuse" in obj:
@@ -499,7 +506,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(200, {"ok": True})
 
     def maker(self, con, slug):
-        """True when the Edit-Token is the maker's (the row made with the schedule; if its maker left, no one's); otherwise it has
+        """True when the Edit-Token is the maker's (the row made with the schedule, or the next one once it left); otherwise it has
         replied 404 or 403."""
         r = con.execute("SELECT p.tok FROM schedules s LEFT JOIN people p ON p.id = s.maker WHERE s.slug=? AND %s" % LIVE,
                         (slug,)).fetchone()
@@ -513,6 +520,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.owned(con, slug, rid):
                 return
             con.execute("DELETE FROM people WHERE id=?", (rid,))
+            hand_over(con, slug)
         self.reply(200, {"ok": True})
 
 

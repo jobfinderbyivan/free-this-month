@@ -252,23 +252,35 @@ class Api(unittest.TestCase):
                                {"Content-Type": "text/plain"})
         self.assertEqual(code, 415)
 
-    def test_the_maker_stays_the_maker(self):
+    def test_the_maker_passes_to_the_next_row(self):
         _, made = self.create()
         one = "/api/schedules/%s" % made["slug"]
         _, second = self.json("POST", one + "/rows", {"name": "B", "mask": 1})
-        self.assertEqual(self.json("DELETE", "%s/rows/%d" % (one, made["id"]), None, {"Edit-Token": made["tok"]})[0], 200)
-        got = self.json("GET", one)[1]
-        self.assertEqual((got["maker"], [r["id"] for r in got["rows"]]), (made["id"], [second["id"]]))  # the maker left; no one else is
-        self.assertEqual(self.json("PUT", one, {"fuse": 59}, {"Edit-Token": second["tok"]})[0], 403)
-        self.assertEqual(self.json("DELETE", one, None, {"Edit-Token": second["tok"]})[0], 403)
+        _, third = self.json("POST", one + "/rows", {"name": "C", "mask": 1})
+        leave = lambda r: self.assertEqual(self.json("DELETE", "%s/rows/%d" % (one, r["id"]), None, {"Edit-Token": r["tok"]})[0], 200)
+        leave(second)  # not the maker: nothing moves
+        self.assertEqual(self.json("GET", one)[1]["maker"], made["id"])
+        leave(made)
+        self.assertEqual(self.json("GET", one)[1]["maker"], third["id"])
+        self.assertEqual(self.json("PUT", one, {"fuse": 59}, {"Edit-Token": made["tok"]})[0], 403)
+        self.assertEqual(self.json("PUT", one, {"fuse": 59}, {"Edit-Token": third["tok"]})[0], 200)
+        leave(third)
+        self.assertIsNone(self.json("GET", one)[1]["maker"])  # everyone left
+        _, fourth = self.json("POST", one + "/rows", {"name": "D", "mask": 1})
+        self.assertEqual(self.json("GET", one)[1]["maker"], fourth["id"])  # the next to join
+        self.assertEqual(self.json("DELETE", one, None, {"Edit-Token": fourth["tok"]})[0], 200)
 
     def test_old_schedules_get_their_maker(self):
         _, made = self.create()
+        _, gone = self.create(slug="MakerLeft1")
+        _, second = self.json("POST", "/api/schedules/MakerLeft1/rows", {"name": "B", "mask": 1})
         with sqlite3.connect(app.DB_PATH) as con:
+            con.execute("DELETE FROM people WHERE id=?", (gone["id"],))  # its maker left before makers were handed on
             con.execute("ALTER TABLE schedules DROP COLUMN maker")
         app.init_db()
         app.init_db()  # and again: nothing changes
         self.assertEqual(self.json("GET", "/api/schedules/" + made["slug"])[1]["maker"], made["id"])
+        self.assertEqual(self.json("GET", "/api/schedules/MakerLeft1")[1]["maker"], second["id"])
 
     def test_a_retry_finds_the_row_it_made(self):
         tok = "t" * 32
