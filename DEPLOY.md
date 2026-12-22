@@ -20,7 +20,8 @@ Railway -> Custom Domain `freethismonth.windthorndevelopment.com`, then at Space
 ## 3. After that
 
 Every change: `ship.cmd "message"` (server tests, icon and page-logic tests, the QA run, commit, push). It ends after the push;
-the commit shows on `/health` within a few minutes. `/palette` shows every icon colour and glyph for review on real screens.
+the commit shows on `/health` within a few minutes. If it doesn't, the build failed and the old version is still serving:
+`railway deployment list`, then `railway logs --build <id>` (Railway's machine can fail a test that passes here; 2026-12-22). `/palette` shows every icon colour and glyph for review on real screens.
 
 Tests, each on its own:
 - `py -3 -m unittest discover -s server`: the server and its API (the image runs these too: a red test fails the deploy).
