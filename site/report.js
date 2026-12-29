@@ -29,6 +29,7 @@ self.SITE = location.protocol === 'tauri:' || location.hostname === 'tauri.local
 // app, the page hands it all to OWN after the #, which no server sees, and stops (LEAVING, app.js); OWN takes it once, never over
 // anything it has. Browsers stay at the address they opened. Last in this file: if it ever fails, that is reported and the page opens.
 if (self.__TAURI__ && location.hostname.endsWith('.up.railway.app')) {
+  navigator.serviceWorker?.register('/sw.js').catch(() => {});  // offline the app still starts here: app.js, which does this, never runs here now
   location.replace(OWN + location.pathname + '#ftm=' + encodeURIComponent(JSON.stringify(
     Object.entries(localStorage).filter(([k]) => /^(ftm|wruf)[:-]/.test(k)))));
   self.LEAVING = true;

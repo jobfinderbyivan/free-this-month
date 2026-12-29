@@ -53,8 +53,8 @@ assert.equal(weeksShown(1 << 27, 0), 4);
   const code = readFileSync(new URL('../site/report.js', import.meta.url), 'utf8');
   const visit = (url, saved, app = true) => {
     const store = Object.defineProperties({ ...saved }, { getItem: { value: k => store[k] ?? null }, setItem: { value: (k, v) => { store[k] = v; } } });
-    const u = new URL(url), out = { store, to: null, shown: url };
-    const self = { ...(app && { __TAURI__: {} }), localStorage: store, addEventListener() {}, history: { replaceState: (a, b, p) => { out.shown = p; } },
+    const u = new URL(url), out = { store, to: null, shown: url, offline: null };
+    const self = { ...(app && { __TAURI__: {} }), localStorage: store, addEventListener() {}, navigator: { serviceWorker: { register: async f => { out.offline = f; } } }, history: { replaceState: (a, b, p) => { out.shown = p; } },
       location: { protocol: u.protocol, hostname: u.hostname, pathname: u.pathname, hash: u.hash, replace: x => { out.to = x; } } };
     self.self = self;
     runInNewContext(code, self);
@@ -64,6 +64,7 @@ assert.equal(weeksShown(1 << 27, 0), 4);
   const phone = { 'ftm:AbCdE12345': '{"id":1,"tok":"t","pend":{"name":"Zo\u00eb #1%"}}', 'ftm-shelf': '[["AbCdE12345","Caf\u00e9 & \ud83c\udf89",1]]', 'wruf:Old1234567': '{"tok":"o"}', other: 'x' };
   const left = visit(OLD, phone), { other, ...ours } = phone;
   assert.ok(left.leaving && left.to.startsWith(NEW + '#ftm=') && left.store['ftm-shelf'] === phone['ftm-shelf']);  // and nothing is removed there
+  assert.equal(left.offline, '/sw.js');  // or a new phone's app would not open offline
   const came = visit(left.to, {});
   assert.deepEqual({ ...came.store }, { ...ours, 'ftm-moved': '1' });
   assert.equal(came.shown, '/s/AbCdE12345');  // the keys are out of the address at once
