@@ -27,7 +27,8 @@ jobs:
           rm .cargo/config.toml ../../.cargo/config.toml # the owner's PC's build folders
           rustup target add aarch64-apple-ios
           gh release download tauri-cli-v2.13.0 -R tauri-apps/tauri -p cargo-tauri-aarch64-apple-darwin.zip -O /tmp/tauri.zip
-          unzip -q /tmp/tauri.zip -d ~/.cargo/bin
+          unzip -q /tmp/tauri.zip -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Xcode project
         run: |
           cargo tauri ios init --ci --skip-targets-install
