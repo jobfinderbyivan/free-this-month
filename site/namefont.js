@@ -45,6 +45,9 @@ export function wordsArt(s, cap, maxW) {
 // at the last frame and stops there. Its colour switches fast, mid-flight, on the same curve. If the copy was refused, the
 // target is the first form again and the words never show. The words hold and fade (CSS), then gone() is called: it does not
 // come back. Nothing runs while it is still.
+// In a browser a mouse touch copies only straight after a click or key (navigator.userActivation): copying without one makes
+// Chrome ask to see the clipboard, and Safari and Firefox refuse. Without one the burst flies free for up to 0.6 s, and a click
+// in that time copies and lands it on the words; otherwise it flies back.
 export function dust(cv, a, b, copy, still, gone) {
   const dpr = devicePixelRatio || 1, M = Math.round(140 * dpr);  // M: room for the blast around it
   const W = Math.ceil(Math.max(a[0], b[0]) * dpr) + 2 * M, H = Math.ceil(Math.max(a[1], b[1]) * dpr) + 2 * M;
@@ -95,7 +98,7 @@ export function dust(cv, a, b, copy, still, gone) {
   const T = 70, D = 0.9, reach = n => (1 - D ** n) / (1 - D);  // flight in frames of 1/60 s; reach: how far drag lets a unit burst go
   const twist = n => (1 - D ** n) ** 3;  // how far the twirl has turned: next to nothing while it bursts, then it swirls and winds down
   const vx = new Float32Array(P), vy = new Float32Array(P), Cx = new Float32Array(P), Cy = new Float32Array(P), spin = new Float32Array(P);
-  let phase = 'rest', t0 = 0, n0 = 0, T1 = T, words = null, copied = null, armed = false, mx = 0, my = 0, ox = 0, oy = 0;
+  let phase = 'rest', t0 = 0, n0 = 0, T1 = T, words = null, copied = null, armed = false, mx = 0, my = 0, ox = 0, oy = 0, wait = 0;
   // The twirl: the natural flight turns about the blast's centre (ox, oy) by spin[p] * twist(n), so it bursts first and swirls after.
   // Where particle p would be by its natural flight alone at frame n, and the correction's share s:
   const at = (p, G, turn, s) => {
@@ -113,11 +116,12 @@ export function dust(cv, a, b, copy, still, gone) {
     g.putImageData(sImg, 0, 0);  // exactly as drawn; CSS holds it and fades it out, and transitionend calls gone()
     cv.classList.add('gone');
   };
-  const boom = () => {
+  const boom = click => {
     phase = 'fly'; t0 = performance.now(); words = copied = null;
     cv.classList.add('busy');
     if (still) return copy().then(ok => ok ? done() : rest());  // reduced motion: no blast, just the words
-    copy().then(ok => copied = ok);
+    if (click || app || !navigator.userActivation || navigator.userActivation.isActive) copy().then(ok => copied = ok);
+    else wait = setTimeout(() => { wait = 0; copied = false; }, 600);  // a mouse touch the browser won't let copy: wait for a click
     ox = mx; oy = my;
     const way = Math.random() < 0.5 ? -1 : 1;  // which way it twirls
     for (let p = 0; p < P; p++) {  // outward from the mouse, hardest close to it, and a kick every which way, so it bursts
@@ -169,9 +173,10 @@ export function dust(cv, a, b, copy, still, gone) {
   rest();
   armed = true;  // a mouse already on it when it appears (the share button takes the tick's place) sets it off with its first move
   return (cx, cy) => {  // a tap or click: from where it landed, or from the middle for a key press
+    if (wait) return clearTimeout(wait), wait = 0, copy().then(ok => copied = ok);  // the click a mouse touch was waiting for
     if (phase !== 'rest') return;
     const r = cv.getBoundingClientRect(), k = W / r.width;
     [mx, my] = cx || cy ? [(cx - r.left) * k, (cy - r.top) * k] : [Ax + Aw / 2, Ay + Ah / 2];
-    boom();
+    boom(true);
   };
 }
