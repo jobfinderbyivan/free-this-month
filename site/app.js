@@ -724,7 +724,9 @@ function placeLink() {
 // A link is always the site's own: from the iPhone app, and from Railway's address, where older links still open.
 const home = SITE || location.hostname.endsWith('.up.railway.app') ? OWN : location.origin, here = () => home + location.pathname;
 const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
-const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
+// An app from before 0.2.6 may not use its native clipboard at this address: there the browser's own stands in.
+const copy = u => clip ? clip.writeText(u).catch(e => clip === navigator.clipboard ? Promise.reject(e) : navigator.clipboard.writeText(u))
+  .then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
 const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
   g.fillStyle = THEME.ink;

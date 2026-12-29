@@ -55,7 +55,7 @@ assert.equal(weeksShown(1 << 27, 0), 4);
     const store = Object.defineProperties({ ...saved }, { getItem: { value: k => store[k] ?? null }, setItem: { value: (k, v) => { store[k] = v; } } });
     const u = new URL(url), out = { store, to: null, shown: url, offline: null };
     const self = { ...(app && { __TAURI__: {} }), localStorage: store, addEventListener() {}, navigator: { serviceWorker: { register: async f => { out.offline = f; } } }, history: { replaceState: (a, b, p) => { out.shown = p; } },
-      location: { protocol: u.protocol, hostname: u.hostname, pathname: u.pathname, hash: u.hash, replace: x => { out.to = x; } } };
+      location: { protocol: u.protocol, hostname: u.hostname, origin: u.origin, pathname: u.pathname, hash: u.hash, replace: x => { out.to = x; } } };
     self.self = self;
     runInNewContext(code, self);
     return Object.assign(out, { leaving: self.LEAVING });
@@ -72,6 +72,10 @@ assert.equal(weeksShown(1 << 27, 0), 4);
   assert.deepEqual({ ...visit(left.to, later).store }, later);
   assert.deepEqual({ ...visit(left.to, {}, false).store }, {});  // a browser takes nothing from a link, and is never moved
   assert.equal(visit(OLD, phone, false).to, null);
+  const early = visit(NEW, {});  // the app from 0.2.10 on starts at the new address: before the move it goes to fetch it, after it never leaves
+  assert.ok(early.leaving && early.to === OLD);
+  assert.equal(visit(NEW, { 'ftm-moved': '1' }).to, null);
+  assert.equal(visit(NEW, {}, false).to, null);
 }
 
 console.log('logic ok');
