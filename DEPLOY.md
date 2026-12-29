@@ -24,7 +24,7 @@ the commit shows on `https://whenrufree-production.up.railway.app/health` (the l
 `railway deployment list`, then `railway logs --build <id>` (Railway's machine can fail a test that passes here; 2026-12-22). `/palette` shows every icon colour and glyph for review on real screens.
 
 Tests, each on its own:
-- `py -3 -m unittest discover -s server`: the server and its API (the image runs these too: a red test fails the deploy).
+- `cargo test --manifest-path server/Cargo.toml`: the server and its API (the image runs these too: a red test fails the deploy).
 - `npm test`: `test/icon.test.js` (icon vectors, glyph coverage) and `test/logic.test.js` (the page's pure logic, `site/logic.js`).
 - `py -3 test/qa.py`: QA. A throwaway server (`QA=1`, its own database) and headless Edge click through the whole app: name,
   days, reload, weeks, title, candle, shelf and work days, a visitor joining, the firecracker. `QA=1` serves the QA page at
@@ -32,13 +32,33 @@ Tests, each on its own:
   browser on a `QA=1` server to watch it with animations on.
 
 Errors are logged, never who: no address, name, title, token or schedule code (a code in a path reads `/s/~`).
-- Server: stderr, which Railway keeps (service -> Deployments -> View logs). `ERROR freethismonth <commit> ...` with a traceback
+- Server: stderr, which Railway keeps (service -> Deployments -> View logs). `ERROR freethismonth <commit> ...`
   is the server's own; `WARNING ... page error {...}` is a page's, sent to `POST /api/log` by `site/report.js` (any uncaught
-  error, a refused file, a 400 or 5xx from the API) or by `site/sw.js` (kind `sw ...`). `"app": "True"` means inside the phone app.
+  error, a refused file, a 400 or 5xx from the API) or by `site/sw.js` (kind `sw ...`). `"app":"true"` means inside a phone app.
 - Phone app (0.2.7 on): warnings and errors, Rust panics included, go to Android's log: with the phone on the cable,
   `adb logcat --pid=$(adb shell pidof -s com.windthorndevelopment.whenrufree)`.
 
-## Later: the apps
+## 4. The iPhone app
 
-`/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` are added with the first app build, once the
-Apple Team ID and the Android signing fingerprint exist (spec section 3). Framework: `RESEARCH.md`, section 3.
+It carries the page inside it and calls the live server's API, so put a server change it needs live first, and send a page
+change to iPhones with a new version. To the App Store, straight from the code, no TestFlight:
+
+    git tag v1.0.0
+    git push origin v1.0.0
+
+`.github/workflows/iphone.yml` then builds it on GitHub's Mac, uploads it and submits it to Apple with the listing in
+`app/store/`; once Apple approves, it goes live by itself. Each tag is a higher version than the last. Before a tag, write
+what changed in `app/store/metadata/en-US/release_notes.txt`. A push to the branch `iphone-check` submits
+nothing: it builds the app, opens it on a simulated iPhone and keeps a picture of it with the run.
+
+Once, by the owner:
+1. App ID `com.windthorndevelopment.freethismonth` with Associated Domains: https://developer.apple.com/account/resources/identifiers/add/bundleId
+2. The app's record (Name `Free This Month`, SKU `freethismonth`): https://appstoreconnect.apple.com/apps
+3. An App Store Connect API key with Admin access: https://appstoreconnect.apple.com/access/integrations/api
+4. Its three values as the repo's secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY` (the .p8 file's whole text): https://github.com/jobfinderbyivan/when-r-u-free/settings/secrets/actions
+5. In the app's record: App Privacy (Name, Other User Content, Other Diagnostic Data; for the app to work; not linked to
+   identity; not for tracking), the countries, and the contact App Review can call.
+
+Where things are: `app/src-tauri/tauri.ios.conf.json` (id, team, what the page may reach), `app/src-tauri/ios/` (icon list,
+privacy manifest), `app/store/rating.json` (age rating), `app/store/screenshots/` (6.9-inch, 1320 x 2868). The server's
+`/.well-known/apple-app-site-association` is what makes schedule links open in the app; Android's `assetlinks.json` isn't made yet.

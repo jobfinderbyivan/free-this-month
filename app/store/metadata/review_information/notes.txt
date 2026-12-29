@@ -1,0 +1,9 @@
+No sign-in is needed.
+
+To try it: tap the wheel to get a name, which creates a schedule. Tap squares to mark days (green yes, red no, blank maybe). Swipe sideways for the next week. Tap the moving link to copy it, and open it in Safari to join as a second person.
+
+The app is wordless by design. Every control is an icon with a VoiceOver label.
+
+Schedules are private. There is no feed, search or directory; only people given a link can see one, and each is deleted 30 days after its last day. The person who made a schedule can delete it at any time (hold the candle, tap the firecracker, then Confirm), and anyone can remove themselves (hold your name, then tap the x). Reports and contact: bottom-left button, then the padlock at the bottom.
+
+What the app adds to the website: it opens instantly and offline because its pages are inside the app, links to schedules open in it, and taps are felt.

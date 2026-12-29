@@ -11,7 +11,7 @@ const report = (kind, err) => fetch('/api/log', { method: 'POST', headers: { 'Co
   body: JSON.stringify({ kind: 'sw ' + kind, msg: String(err?.message ?? err).slice(0, 300) }) }).catch(() => {});
 self.addEventListener('error', e => report('error', e.error || e.message));
 self.addEventListener('unhandledrejection', e => report('rejection', e.reason));
-// Every page the server serves is index.html (server/app.py's PAGE); another address opened in a tab is kept as itself.
+// Every page the server serves is index.html (`page` in server/src/main.rs), but /privacy; another address opened in a tab is kept as itself.
 const PAGE = /^\/(s\/[A-Za-z0-9-]{1,40}|palette)?$/;
 self.addEventListener('install', e => {
   self.skipWaiting();

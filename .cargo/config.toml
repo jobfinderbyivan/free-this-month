@@ -1,0 +1,3 @@
+# Builds stay on H:, off the nearly full C:. The phone app has its own (app/src-tauri/.cargo); the image doesn't get this file.
+[build]
+target-dir = "H:/dev/cargo-build/freethismonth-server"

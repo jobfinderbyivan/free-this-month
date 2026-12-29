@@ -28,7 +28,24 @@ const AT = location.pathname.startsWith('/s/') ? location.pathname.slice(3) : ''
 // A 404 means gone only when this server says so: the hosting edge answers 404 too while the app can't be reached.
 const gone = async r => r.status === 404 && (await r.clone().json().catch(() => ({}))).error === 'not found';
 const read = async r => Object.assign(await r.json(), { at: +r.headers.get('X-Kept') || Date.now() });  // at: when it was answered (sw.js stamps its copies)
-let first = AT && await fetch('/api/schedules/' + AT).then(async r => r.ok ? read(r) : await gone(r) ? 404 : 503).catch(() => 0);  // load() takes it
+// The iPhone app carries the page, where no service worker runs (sw.js), so its copies of schedules, for offline, sit in localStorage.
+async function ask(at) {
+  if (!SITE) return fetch('/api/schedules/' + at);
+  const k = n => 'ftm-copy:' + n, r = await fetch(SITE + '/api/schedules/' + at).catch(() => null);
+  if (r?.ok) {
+    const body = await r.text(), { slug, alias } = JSON.parse(body);
+    for (const n of new Set([at, slug, alias])) if (n) keep(k(n), { body, at: Date.now() });  // under its code and its name-address, as sw.js
+    return new Response(body);
+  }
+  const c = kept(k(at));
+  if (r && await gone(r)) {
+    for (const n of [at, c && JSON.parse(c.body).alias]) disk(l => l.removeItem(k(n)));
+    return r;
+  }
+  if (!c && !r) throw 0;
+  return c ? new Response(c.body, { headers: { 'X-Kept': c.at } }) : r;
+}
+let first = AT && await ask(AT).then(async r => r.ok ? read(r) : await gone(r) ? 404 : 503).catch(() => 0);  // load() takes it
 let SEED = first?.slug || (/^[A-Za-z0-9]{10}$/.test(AT) ? AT : slug());
 const { rnd, O, THEME } = paint(SEED);
 for (const [k, v] of Object.entries(THEME)) document.documentElement.style.setProperty('--' + k, v);
@@ -84,12 +101,16 @@ const store = () => 'ftm:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkGone = false;  // made: on this page
 
 async function api(method, path, body, tok) {
-  const r = await fetch('/api/schedules' + path, { method, body: body && JSON.stringify(body), keepalive: true,
+  const r = method === 'GET' ? await ask(path.slice(1)) : await fetch(SITE + '/api/schedules' + path, { method, body: body && JSON.stringify(body), keepalive: !SITE,
     headers: { 'Content-Type': 'application/json', ...(tok && { 'Edit-Token': tok }) } });
   if (r.status === 400 || r.status >= 500) self.report?.('api', `${method} ${r.status} ${(await r.json().catch(() => ({}))).error || ''}`, '/api/schedules' + path);
   if (!r.ok) throw r.status === 404 && !await gone(r) ? 503 : r.status;
   return read(r);
 }
+
+// A short buzz when a tap or a hold has worked. iPhones have no navigator.vibrate: the app asks iOS itself.
+const buzz = n => navigator.vibrate ? navigator.vibrate(n) : SITE && window.__TAURI__.core.invoke('plugin:haptics|impact_feedback',
+  { style: n === 8 ? 'light' : n === 12 ? 'medium' : 'heavy' }).catch(() => {});
 
 async function icon(name) {
   const segs = await segments(name);
@@ -248,6 +269,8 @@ const WORK = 'ftm-work', workDays = () => new Set(kept(WORK, []));
 const BAG = '<svg class="bag" viewBox="0 0 44 44" aria-hidden="true"><rect x="30" y="7.2" width="10" height="6.6" rx="1.3"/><path d="M33.2 7.4V5.6h3.6v1.8"/></svg>';
 const CASE = '<svg class="wicon" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="6"/>'  // the briefcase cut out of a square (owner's pick, 2026-12-18)
   + '<rect class="cut" x="11" y="17" width="22" height="15" rx="2.5"/><path d="M18 17v-3.2h8V17M11 23.5h22M22 22v3"/></svg>';
+const LOCK = '<svg class="wicon" viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="6"/>'  // a padlock cut out of a square
+  + '<rect class="cut" x="13" y="20" width="18" height="13" rx="2.5"/><path d="M16.5 20v-3.5a5.5 5.5 0 0 1 11 0V20"/></svg>';
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'long' }), WORK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 function markWork() {
   const w = workDays();
@@ -282,7 +305,8 @@ function openShelf() {
         + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
     }).join('')
     + `<div class="work" role="group" aria-label="Work days">${CASE}<div class="wdays">` + WORK_ORDER.map(g => `<button class="wday${g % 6 ? '' : ' we'}" data-g="${g}" `
-      + `aria-pressed="${workDays().has(g)}" aria-label="${WEEKDAY.format(new Date(2026, 0, 4 + g))}">${text(DAYS[g])}${BAG}</button>`).join('') + '</div></div>';
+      + `aria-pressed="${workDays().has(g)}" aria-label="${WEEKDAY.format(new Date(2026, 0, 4 + g))}">${text(DAYS[g])}${BAG}</button>`).join('') + '</div></div>'
+    + `<a class="priv" href="/privacy" aria-label="Privacy and contact">${LOCK}</a>`;
   app.append(v);
   behind(true);
   v.querySelector('.shut').focus({ preventScroll: true });
@@ -333,7 +357,7 @@ app.addEventListener('pointerdown', e => {
     clearTimeout(a.t), a.was = null;  // a Copied to Clipboard still showing doesn't come back over the writing (ui-32)
     sinput.value = card.was;
     drawCard();
-    navigator.vibrate?.(12);
+    buzz(12);
   }, 450);
 });
 addEventListener('pointermove', e => cardAt && Math.hypot(e.clientX - cardAt[0], e.clientY - cardAt[1]) > 10 && clearTimeout(cardHold));
@@ -524,7 +548,7 @@ async function blowUp(fc) {
   closeBoom();
   app.insertAdjacentHTML('beforeend', `<i class="blast" style="left:${r.left + r.width / 2 - m.left}px;top:${r.top + r.height / 2 - m.top}px"></i>`);
   app.classList.add('boom');
-  navigator.vibrate?.([40, 30, 120]);
+  buzz([40, 30, 120]);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {  // the wheel, blown round by the blast
     names = [];
     mode = 'free';
@@ -556,11 +580,11 @@ app.addEventListener('pointerdown', e => {
   if (document.activeElement === tinput && !e.target.closest('.pen, .ttl')) tinput.blur();
   titleHeld = false;
   if (!e.button && isMaker() && S.title.trim() && document.activeElement !== tinput && e.target.closest('.ttl .tx, .ttl .pen'))
-    titleHold = setTimeout(() => { titleHeld = true; navigator.vibrate?.(12); titleOpts(); }, 450);
+    titleHold = setTimeout(() => { titleHeld = true; buzz(12); titleOpts(); }, 450);
   if (e.button || !e.target.closest('button.fuse')) return;
   fuseDown = true;
   fuseHeld = false;
-  fuseHold = setTimeout(() => { fuseHeld = true; navigator.vibrate?.(12); openBoom(); }, 450);
+  fuseHold = setTimeout(() => { fuseHeld = true; buzz(12); openBoom(); }, 450);
 });
 for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => { fuseDown = false; clearTimeout(fuseHold); clearTimeout(titleHold); });
 let downAt = [0, 0];  // sliding off the candle or the title is no hold (ui-31)
@@ -696,8 +720,9 @@ function placeLink() {
 // The link in the names' bubble letters, or the share button, made of particles: a mouse touching it, a tap or a click blows it up,
 // twirling, into Copied to Clipboard and copies the link (site/namefont.js).
 // In the app (app/), the clipboard is native: no click or focus needed, so any touch can copy. In a browser, the browser's rules.
+const home = SITE || location.origin, here = () => home + location.pathname;  // a link is always the site's own, in the app too
 const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
-const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(location.href);
+const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
 const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
   g.fillStyle = THEME.ink;
@@ -708,7 +733,7 @@ const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out s
 }, true];
 function drawLink(b) {
   b.innerHTML = '<canvas aria-hidden="true"></canvas>';
-  const fit = app.clientWidth - 40, form = made ? wordsArt(location.host + location.pathname, 11, fit) : shareArt();
+  const fit = app.clientWidth - 40, form = made ? wordsArt(here().split('//')[1], 11, fit) : shareArt();
   b.blow = dust(b.firstChild, form, wordsArt('Copied to Clipboard', 11, fit), () => copyLink().then(c => (linkGone ||= c, c)),
     matchMedia('(prefers-reduced-motion: reduce)').matches, () => { linkGone = true; b.remove(); });
 }
@@ -889,7 +914,7 @@ function step(c) {
   c.setAttribute('aria-pressed', ARIA[to]);
   c.classList.remove('pop'), c.offsetWidth, c.classList.add('pop');  // restarts the mark's flash (the reflow between counts)
   if (!to) flash(c);
-  navigator.vibrate?.(8);
+  buzz(8);
   changed();
 }
 
@@ -993,7 +1018,7 @@ app.addEventListener('pointerdown', e => {
   drag = false;
   clearTimeout(holdT);
   // Holding one of my squares, once there's a name: the whole name shows selected, and lifting the finger opens the keyboard.
-  if (c && !sliding && (!input.disabled || c.dataset.i % 7 === 0)) holdT = setTimeout(() => { holding = true; navigator.vibrate?.(12); showName(); }, 450);
+  if (c && !sliding && (!input.disabled || c.dataset.i % 7 === 0)) holdT = setTimeout(() => { holding = true; buzz(12); showName(); }, 450);
 });
 addEventListener('pointermove', e => {
   const g = grid();
@@ -1096,7 +1121,7 @@ app.addEventListener('click', async e => {
     app.querySelector('.kept')?.focus({ preventScroll: true });
   } else if (b.matches('.tell')) {  // a schedule's link from the shelf; the words only if the copy worked
     const a = b.previousElementSibling, s = b.dataset.s;
-    if (!await copy(s === S.slug ? location.href : location.origin + '/s/' + s)) return;
+    if (!await copy(s === S.slug ? here() : home + '/s/' + s)) return;
     clearTimeout(a.t);
     a.was ??= a.innerHTML;
     a.innerHTML = '<i></i>' + text('Copied to Clipboard', ch => ok(...letterLch(ch)));
@@ -1142,8 +1167,8 @@ app.addEventListener('click', async e => {
 // Coming back to the page (or the app, which shows this live site) is an event, never a timer: if a new version has gone
 // live since it loaded, it reloads, unless something of yours is unsaved; otherwise others' rows refresh.
 let commit;  // undefined until the first /health answers; null if it failed (opened offline, say)
-const live = () => fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
-live().then(c => commit = c);
+const live = async () => SITE ? null : fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
+live().then(c => commit = c);  // the iPhone app's page is its own: it changes with the app
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {  // leaving: whatever is waiting goes now (keepalive)
     sendFuse();
@@ -1172,7 +1197,7 @@ async function palette() {
   app.innerHTML = `<div class="pal">${h}</div>`;
 }
 
-navigator.serviceWorker?.register('/sw.js').catch(() => {});  // offline: sw.js
+if (!SITE) navigator.serviceWorker?.register('/sw.js').catch(() => {});  // offline: sw.js
 navigator.serviceWorker?.addEventListener('controllerchange', () => S.slug && api('GET', '/' + S.slug).catch(() => {}));  // a first visit read it before the worker was there to keep it
 sendKept();
 const path = location.pathname;

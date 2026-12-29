@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Only ordinary HTTPS, so Apple needs no encryption papers. -->
+	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<!-- The page is always dark, so the status bar's text stays light. -->
+	<key>UIUserInterfaceStyle</key><string>Dark</string>
+</dict>
+</plist>

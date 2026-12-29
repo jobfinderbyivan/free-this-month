@@ -2,6 +2,8 @@
 // an uncaught error or rejected promise anywhere, a file that fails to load, and what app.js passes to report(). Each goes to
 // the server's log (POST /api/log), which keeps only what failed and where: no names, titles, tokens or schedule codes. At most
 // ten a visit, each once; while offline nothing is sent, since a missing connection is not a fault.
+// Where the server is: this very site, except in the iPhone app, which carries the page itself.
+self.SITE = location.protocol === 'tauri:' || location.hostname === 'tauri.localhost' ? 'https://whenrufree-production.up.railway.app' : '';
 (() => {
   const seen = new Set();
   let left = 10;
@@ -11,7 +13,7 @@
     if (!navigator.onLine || !left || seen.has(key)) return;
     seen.add(key);
     left--;
-    fetch('/api/log', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    fetch(SITE + '/api/log', { method: 'POST', keepalive: !SITE, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, msg: msg.slice(0, 300), at: where.slice(0, 200), app: !!self.__TAURI__ }) })
       .catch(() => {});  // a report that can't be sent has nowhere else to go
   };

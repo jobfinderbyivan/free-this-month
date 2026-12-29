@@ -9,11 +9,12 @@
 !/package.json
 !/ship.cmd
 !/ship.ps1
+!/.cargo/
+!/.github/
 !/server/
 !/site/
 !/test/
 !/app/
-__pycache__/
-*.pyc
+target/
 free.db*
 .health

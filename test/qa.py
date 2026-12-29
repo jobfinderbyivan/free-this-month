@@ -1,14 +1,15 @@
 """QA: the whole app, clicked through in a real browser.   py -3 test/qa.py
 
-Starts the server on a free port with QA=1 and a throwaway database, opens /qa (test/qa.html and test/qa.js) in headless
+Builds and starts the server on a free port with QA=1 and a throwaway database, opens /qa (test/qa.html and test/qa.js) in headless
 Microsoft Edge, which drives the real page in a frame and checks what the server stored, and prints the steps. Exit code 0
-only if every step passed. Standard library only; Edge ships with Windows. Its virtual time runs the page's waits (the
+only if every step passed. Edge ships with Windows. Its virtual time runs the page's waits (the
 wheel, the saves' 600 ms) at once, so the run takes seconds. Headless Edge draws no animation frames in virtual time, so it
 runs with reduced motion on (the wheel jumps to its name, as it does for anyone who asks for less motion); the animated path is
 the same steps in a visible browser: open /qa there. Without Edge it says so and exits 2: open /qa by hand on a server started
 with QA=1 instead.
 """
 import html
+import json
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+CRATE = ["--manifest-path", os.path.join(HERE, "..", "server", "Cargo.toml")]
 EDGES = [os.path.expandvars(p) for p in (r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
                                           r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe")]
 
@@ -33,11 +35,14 @@ def main():
     if not edge:
         print("QA skipped: Microsoft Edge not found. Start the server with QA=1 and open /qa in any browser.")
         return 2
+    if subprocess.run(["cargo", "build", "--quiet", *CRATE]).returncode:
+        return 1
+    meta = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version=1", *CRATE], capture_output=True, check=True)
+    exe = os.path.join(json.loads(meta.stdout)["target_directory"], "debug", "freethismonth")
     tmp = tempfile.mkdtemp(prefix="ftm-qa-")
     port = free_port()
-    env = dict(os.environ, QA="1", PORT=str(port), FREE_DB=os.path.join(tmp, "qa.db"), DATA_DIR=tmp)
-    server = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "..", "server", "app.py")], env=env,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    env = dict(os.environ, QA="1", PORT=str(port), DATA_DIR=tmp)
+    server = subprocess.Popen([exe], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         ready = server.stdout.readline()  # the server prints this line once it is listening: no waiting on a clock
         if "http://localhost" not in ready:

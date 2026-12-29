@@ -1,0 +1,12 @@
+# What fastlane sends Apple with each version (.github/workflows/iphone.yml).
+app_identifier "com.windthorndevelopment.freethismonth"
+metadata_path "./metadata"
+screenshots_path "./screenshots"
+overwrite_screenshots true
+app_rating_config_path "./rating.json"
+price_tier 0
+submit_for_review true
+automatic_release true
+force true # no page to look over first: this runs unattended
+precheck_include_in_app_purchases false # it has none, and an API key can't check them
+submission_information({ export_compliance_uses_encryption: false, content_rights_contains_third_party_content: false })

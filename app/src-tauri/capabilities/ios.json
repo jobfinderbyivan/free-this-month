@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ios",
+  "description": "The iPhone app may also make a tap felt",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "permissions": ["haptics:allow-impact-feedback"]
+}
