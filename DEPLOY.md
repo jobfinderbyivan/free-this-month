@@ -16,8 +16,9 @@ This site's record: `...\website-deployments\sites\windthorndevelopment-whenrufr
 
 Railway -> Custom Domain `freethismonth.windthorndevelopment.com`, then at Spaceship add the CNAME `freethismonth` and the TXT
 `_railway-verify.freethismonth` exactly as Railway shows them (the subdomain recipe in `dns-recipes.md`). Check `/health` on the domain.
-`whenrufree-production.up.railway.app` stays up and never redirects: the Android app opens it, older links use it, and what a
-device keeps (edit keys, the shelf) belongs to the address it was made on. Links copied there are the domain's (`home`, `site/app.js`).
+`whenrufree-production.up.railway.app` stays up: older links use it, and the Android app opens it first and is moved to the domain with
+what the phone keeps (end of `site/report.js`). Browsers are not redirected, since what they keep (edit keys, the shelf) belongs to the
+address it was made on. Links copied there are the domain's (`home`, `site/app.js`).
 
 ## 3. After that
 

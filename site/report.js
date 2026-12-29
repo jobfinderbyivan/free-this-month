@@ -25,3 +25,15 @@ self.SITE = location.protocol === 'tauri:' || location.hostname === 'tauri.local
   }, true);  // capture, so a file that fails to load is heard too
   addEventListener('unhandledrejection', e => report('rejection', e.reason));
 })();
+// The Android app opens Railway's address, and what a phone keeps (edit keys, the shelf) is kept per address. So there, in the
+// app, the page hands it all to OWN after the #, which no server sees, and stops (LEAVING, app.js); OWN takes it once, never over
+// anything it has. Browsers stay at the address they opened. Last in this file: if it ever fails, that is reported and the page opens.
+if (self.__TAURI__ && location.hostname.endsWith('.up.railway.app')) {
+  location.replace(OWN + location.pathname + '#ftm=' + encodeURIComponent(JSON.stringify(
+    Object.entries(localStorage).filter(([k]) => /^(ftm|wruf)[:-]/.test(k)))));
+  self.LEAVING = true;
+} else if (self.__TAURI__ && location.hash.startsWith('#ftm=')) {
+  const all = JSON.parse(decodeURIComponent(location.hash.slice(5)));
+  if (!localStorage.getItem('ftm-moved')) for (const [k, v] of [...all, ['ftm-moved', '1']]) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
+  history.replaceState(null, '', location.pathname);
+}
