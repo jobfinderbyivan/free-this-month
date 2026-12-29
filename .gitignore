@@ -3,6 +3,7 @@
 !/.gitignore
 !/LICENSE
 !/NOTICE
+!/README.md
 !/.dockerignore
 !/Dockerfile
 !/CLAUDE.md
