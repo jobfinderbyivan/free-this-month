@@ -1,0 +1,3 @@
+Free This Month is released into the public domain under the Unlicense: see LICENSE.
+
+The exception: the Gradle wrapper (app/src-tauri/gen/android/gradlew, gradlew.bat and gradle/wrapper/gradle-wrapper.jar) belongs to Gradle and stays under the Apache License 2.0.
