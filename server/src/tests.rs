@@ -177,6 +177,11 @@ async fn the_makers_settings() {
     t.make("AbCdE12345", TOK).await;
     t.join("AbCdE12345", "B", &b).await;
     assert_eq!(t.call("PUT", one, json!({ "fuse": 59 }), &b).await.0, 403); // only the maker
+    assert_eq!(t.call("PUT", one, json!({ "title": "Trip" }), &b).await, (200, json!({}))); // anyone in it retitles it
+    assert_eq!(t.call("PUT", one, json!({ "title": "Trip", "alias": "Trip" }), &b).await.0, 403); // but the link becomes it by the maker
+    assert_eq!(t.call("PUT", one, json!({ "alias": null }), &b).await.0, 403);
+    assert_eq!(t.call("PUT", one, json!({ "title": "Mine" }), &tok('z')).await.0, 403); // not in it
+    assert_eq!(t.get(one).await.1["title"], "Trip");
     for junk in [json!({ "fuse": 60 }), json!({ "fuse": 59.0 }), json!({ "title": "x".repeat(41) }), json!({ "title": null }),
         json!({ "alias": "Team Dinner" }), json!({ "alias": "Team\n" }), json!({ "alias": "" }), json!({})] {
         assert_eq!(t.call("PUT", one, junk.clone(), TOK).await.0, 400, "{junk}");
@@ -189,6 +194,9 @@ async fn the_makers_settings() {
     assert_eq!(t.call("PUT", one, json!({ "alias": "Team-Dinner" }), TOK).await, (200, json!({ "alias": "Team-Dinner" })));
     let got = t.get("/api/schedules/team-dinner").await.1; // read by name-address, in any case
     assert_eq!((&got["slug"], &got["title"], &got["left"]), (&json!("AbCdE12345"), &json!("Team Dinner"), &Value::Null));
+    let lunch = json!({ "title": "Team Lunch", "alias": "Team-Lunch" }); // once it's on, the link follows anyone's title
+    assert_eq!(t.call("PUT", one, lunch, &b).await, (200, json!({ "alias": "Team-Lunch" })));
+    assert_eq!(t.call("PUT", one, json!({ "title": "Team Dinner", "alias": "Team-Dinner" }), &b).await.0, 200);
     t.make("Second1234", &b).await;
     for alias in ["TEAM-DINNER", "abcde12345"] {
         assert_eq!(t.call("PUT", "/api/schedules/Second1234", json!({ "alias": alias }), &b).await.0, 409, "{alias}");

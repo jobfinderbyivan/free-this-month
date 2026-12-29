@@ -248,6 +248,15 @@ fn maker(tx: &Transaction, slug: &str, tok: &str) -> Result<(), Fail> {
     let hash: Option<String> = tx.query_row(&sql, [slug], |r| r.get(0)).optional()?.ok_or(GONE)?;
     if hash.as_deref() == Some(tok) { Ok(()) } else { Err(Fail(StatusCode::FORBIDDEN, "not the maker")) }
 }
+/// Anyone with a row in it: whether they are its maker, and whether it has a name-address now.
+fn member(tx: &Transaction, slug: &str, tok: &str) -> Result<(bool, bool), Fail> {
+    let sql = format!("SELECT s.maker, s.alias IS NOT NULL, (SELECT id FROM people WHERE slug=s.slug AND tok=?2) \
+                       FROM schedules s WHERE s.slug=?1 AND {LIVE}");
+    let (boss, named, me): (Option<i64>, bool, Option<i64>) =
+        tx.query_row(&sql, (slug, tok), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?.ok_or(GONE)?;
+    let me = me.ok_or(Fail(StatusCode::FORBIDDEN, "not in it"))?;
+    Ok((boss == Some(me), named))
+}
 
 impl App {
     fn open(dir: PathBuf, proxy: bool, qa: bool) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
@@ -551,7 +560,8 @@ async fn leave(State(app): State<Arc<App>>, Path((slug, id)): Path<(String, i64)
     .await
 }
 
-/// The maker changes any of: its self-destruct (fuse), its title, its name-address (alias, null for none).
+/// The maker changes any of: its self-destruct (fuse), its title, its name-address (alias, null for none). Anyone else in it
+/// changes its title, and its name-address only while it has one, so the link follows their title (the maker turns it on).
 async fn settings(State(app): State<Arc<App>>, Path(slug): Path<String>, h: HeaderMap, Input(o): Input) -> Answer {
     let fuse = o.get("fuse").map(|f| f.as_i64().filter(|f| FUSES.contains(f)).ok_or(bad("bad fuse"))).transpose()?;
     let title = o.get("title").map(|t| t.as_str().and_then(clean_title).ok_or(bad("bad title"))).transpose()?;
@@ -564,7 +574,10 @@ async fn settings(State(app): State<Arc<App>>, Path(slug): Path<String>, h: Head
         return Err(bad("nothing to change"));
     }
     app.write(matches!(alias, Some(Some(_))), move |tx| {
-        maker(tx, &slug, &token(&h))?;
+        let (boss, named) = member(tx, &slug, &token(&h))?;
+        if !boss && (fuse.is_some() || alias.is_some() && !named) {
+            return Err(Fail(StatusCode::FORBIDDEN, "not the maker"));
+        }
         let mut out = json!({});
         if let Some(f) = fuse {
             let lit = Some(f).filter(|f| *f > 0);

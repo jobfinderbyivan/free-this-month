@@ -220,9 +220,9 @@ tinput.addEventListener('blur', () => {
   else if (isMaker() && S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // saved mid-word: the link follows now
 });
 let hasTitle = '';  // the title as the server has it
-async function saveTitle() {  // true once the server has it
+async function saveTitle() {  // true once the server has it (the maker's corner, or anyone in it from the shelf)
   titleT = 0;
-  if (!isMaker()) return false;
+  if (!S.slug || !S.mine) return false;
   const t = S.title;
   if (!await api('PUT', '/' + S.slug, { title: t }, S.mine.tok).then(() => true, () => false)) {
     if (S.title === t && document.activeElement !== tinput) [S.title, tinput.value] = [hasTitle, hasTitle], showTitle();  // the old one comes back
@@ -303,7 +303,7 @@ function openShelf() {
     + list.map(([s, t]) => {
       const { bg, wk0, ink, line } = paint(s).THEME, name = t ? esc(t) : 'Schedule';
       return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
-        + `<a href="/s/${s}" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
+        + `<a href="/s/${s}" draggable="false" aria-label="${name}"><i></i>${t ? text(t) : ''}</a><button class="tell" data-s="${s}" aria-label="Share ${name}">${send}</button></div>`;
     }).join('')
     + `<div class="work" role="group" aria-label="Work days">${CASE}<div class="wdays">` + WORK_ORDER.map(g => `<button class="wday${g % 6 ? '' : ' we'}" data-g="${g}" `
       + `aria-pressed="${workDays().has(g)}" aria-label="${WEEKDAY.format(new Date(2026, 0, 4 + g))}">${text(DAYS[g])}${BAG}</button>`).join('') + '</div></div>'
@@ -314,9 +314,10 @@ function openShelf() {
 }
 const behind = on => { for (const c of app.children) if (!c.matches('.shelf')) c.inert = on; };  // under the open shelf: out of reach
 
-// Holding a card's title, on a schedule made on this device (the maker's), writes it there: lifting the finger opens the keyboard
-// on a hidden input, and our underscore follows the letters. Enter or a tap off it keeps it, and the link follows the title, as
-// on the schedule itself; if it can't be saved (offline, say), the old title comes back. Others' schedules: a hold does nothing.
+// Holding a card, on a schedule this device is in (has a row in), writes its title there, for everyone: lifting the finger opens
+// the keyboard on a hidden input, and our underscore follows the letters. Enter or a tap off it keeps it, and the link follows
+// the title, as on the schedule itself; if it can't be saved (offline, say), the old title comes back. Schedules only looked at:
+// a hold does nothing.
 const sinput = tinput.cloneNode();
 // shortcut: the drawn underscore always sits at the end, so the real caret is pinned there too, as for the name (ui-23)
 for (const el of [tinput, sinput]) el.addEventListener('keyup', () => el.selectionStart === el.selectionEnd && el.setSelectionRange(1e3, 1e3));
@@ -349,11 +350,11 @@ app.addEventListener('pointerdown', e => {
   const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && kept('ftm:' + s);
   if (e.button || !mine || card) return;
   cardAt = [e.clientX, e.clientY];
-  const maker = s === S.slug ? Promise.resolve(isMaker() && { title: S.title, alias: S.alias })
-    : api('GET', '/' + s).then(d => d.maker === mine.id && d, () => null);
+  const member = s === S.slug ? Promise.resolve(S.mine && { title: S.title, alias: S.alias })
+    : api('GET', '/' + s).then(d => d.rows.some(r => r.id === mine.id) && d, () => null);
   cardHold = setTimeout(async () => {
-    const d = await maker;
-    if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the maker check was on its way: no hold
+    const d = await member;
+    if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the check was on its way: no hold
     card = { a, s, tok: mine.tok, alias: d.alias, was: d.title || '', held: true };
     clearTimeout(a.t), a.was = null;  // a Copied to Clipboard still showing doesn't come back over the writing (ui-32)
     sinput.value = card.was;
