@@ -1,7 +1,5 @@
 // The page's pure logic (site/logic.js). Run: node test/logic.test.js (npm test runs it with the others)
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { prng, paint, GREEN, RED, slots, day, NEXT, iso, best, weeksShown } from '../site/logic.js';
 
 // A schedule's colours come from its address, so everyone who opens a link sees what its maker saw. Frozen, as icon.js's tables
@@ -47,35 +45,5 @@ assert.equal(weeksShown(0, 2), 3);
 assert.equal(weeksShown(1 << 6, 0), 1);
 assert.equal(weeksShown(1 << 7, 0), 2);
 assert.equal(weeksShown(1 << 27, 0), 4);
-
-// The Android app's one-time move from Railway's address (site/report.js): everything a phone keeps, once, never over what is there.
-{
-  const code = readFileSync(new URL('../site/report.js', import.meta.url), 'utf8');
-  const visit = (url, saved, app = true) => {
-    const store = Object.defineProperties({ ...saved }, { getItem: { value: k => store[k] ?? null }, setItem: { value: (k, v) => { store[k] = v; } } });
-    const u = new URL(url), out = { store, to: null, shown: url, offline: null };
-    const self = { ...(app && { __TAURI__: {} }), localStorage: store, addEventListener() {}, navigator: { serviceWorker: { register: async f => { out.offline = f; } } }, history: { replaceState: (a, b, p) => { out.shown = p; } },
-      location: { protocol: u.protocol, hostname: u.hostname, origin: u.origin, pathname: u.pathname, hash: u.hash, replace: x => { out.to = x; } } };
-    self.self = self;
-    runInNewContext(code, self);
-    return Object.assign(out, { leaving: self.LEAVING });
-  };
-  const OLD = 'https://whenrufree-production.up.railway.app/s/AbCdE12345', NEW = 'https://freethismonth.windthorndevelopment.com/s/AbCdE12345';
-  const phone = { 'ftm:AbCdE12345': '{"id":1,"tok":"t","pend":{"name":"Zo\u00eb #1%"}}', 'ftm-shelf': '[["AbCdE12345","Caf\u00e9 & \ud83c\udf89",1]]', 'wruf:Old1234567': '{"tok":"o"}', other: 'x' };
-  const left = visit(OLD, phone), { other, ...ours } = phone;
-  assert.ok(left.leaving && left.to.startsWith(NEW + '#ftm=') && left.store['ftm-shelf'] === phone['ftm-shelf']);  // and nothing is removed there
-  assert.equal(left.offline, '/sw.js');  // or a new phone's app would not open offline
-  const came = visit(left.to, {});
-  assert.deepEqual({ ...came.store }, { ...ours, 'ftm-moved': '1' });
-  assert.equal(came.shown, '/s/AbCdE12345');  // the keys are out of the address at once
-  const later = { 'ftm:AbCdE12345': 'newer', 'ftm-moved': '1' };  // every later opening: what the phone did since stands, what it dropped stays dropped
-  assert.deepEqual({ ...visit(left.to, later).store }, later);
-  assert.deepEqual({ ...visit(left.to, {}, false).store }, {});  // a browser takes nothing from a link, and is never moved
-  assert.equal(visit(OLD, phone, false).to, null);
-  const early = visit(NEW, {});  // the app from 0.2.10 on starts at the new address: before the move it goes to fetch it, after it never leaves
-  assert.ok(early.leaving && early.to === OLD);
-  assert.equal(visit(NEW, { 'ftm-moved': '1' }).to, null);
-  assert.equal(visit(NEW, {}, false).to, null);
-}
 
 console.log('logic ok');

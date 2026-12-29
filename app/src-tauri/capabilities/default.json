@@ -11,7 +11,6 @@
   ],
   "remote": {
     "urls": [
-      "https://whenrufree-production.up.railway.app/*",
       "https://freethismonth.windthorndevelopment.com/*"
     ]
   }

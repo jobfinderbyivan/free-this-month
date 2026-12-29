@@ -2,7 +2,6 @@ import { segments, stops, clean, normalize, charColor, SUBS } from './icon.js';
 import { prng, ok, paint, slots, day, NEXT, iso, best, weeksShown } from './logic.js';
 import { text, letters } from './glyphs.js';
 import { dust, wordsArt } from './namefont.js';
-if (self.LEAVING) await new Promise(() => {});  // the Android app is on its way to the new address (report.js)
 
 const app = document.getElementById('app');
 
@@ -736,12 +735,10 @@ function placeLink() {
 // The link in the names' bubble letters, or the share button, made of particles: a mouse touching it, a tap or a click blows it up,
 // twirling, into Copied to Clipboard and copies the link (site/namefont.js).
 // In the app (app/), the clipboard is native: no click or focus needed, so any touch can copy. In a browser, the browser's rules.
-// A link is always the site's own: from the iPhone app, and from Railway's address, where older links still open.
-const home = SITE || location.hostname.endsWith('.up.railway.app') ? OWN : location.origin, here = () => home + location.pathname;
+// A link is always the site's own, from the iPhone app too.
+const home = SITE || location.origin, here = () => home + location.pathname;
 const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
-// An app from before 0.2.6 may not use its native clipboard at this address: there the browser's own stands in.
-const copy = u => clip ? clip.writeText(u).catch(e => clip === navigator.clipboard ? Promise.reject(e) : navigator.clipboard.writeText(u))
-  .then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
+const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
 const shareArt = () => [60, 60, g => {  // the round button, its arrow cut out so the page shows through
   g.fillStyle = THEME.ink;

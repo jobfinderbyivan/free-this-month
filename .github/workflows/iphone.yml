@@ -40,7 +40,7 @@ jobs:
           cp ../../ios/PrivacyInfo.xcprivacy "$app/"
           app=$app yq -i '.targets[env(app)].settings.base.TARGETED_DEVICE_FAMILY = "1"
             | .targets[env(app)].entitlements.properties["com.apple.developer.associated-domains"] =
-              ["applinks:whenrufree-production.up.railway.app", "applinks:freethismonth.windthorndevelopment.com"]' project.yml
+              ["applinks:freethismonth.windthorndevelopment.com"]' project.yml
           xcodegen generate
           grep -q 'TARGETED_DEVICE_FAMILY = "*1"*;' *.xcodeproj/project.pbxproj
           grep -q 'PrivacyInfo.xcprivacy in Resources' *.xcodeproj/project.pbxproj
