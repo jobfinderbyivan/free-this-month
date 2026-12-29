@@ -31,4 +31,4 @@ git push
 if ($LASTEXITCODE -ne 0) { exit 1 }
 $sha = (git rev-parse --short=7 HEAD).Trim()
 Write-Host "Pushed $sha. Railway builds it, runs the server tests and swaps it in within a few minutes."
-Write-Host "Confirm later: https://whenrufree-production.up.railway.app/health shows commit $sha (the subdomain isn't set up yet)."
+Write-Host "Confirm later: https://freethismonth.windthorndevelopment.com/health shows commit $sha."

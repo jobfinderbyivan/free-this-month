@@ -3,7 +3,8 @@
 // the server's log (POST /api/log), which keeps only what failed and where: no names, titles, tokens or schedule codes. At most
 // ten a visit, each once; while offline nothing is sent, since a missing connection is not a fault.
 // Where the server is: this very site, except in the iPhone app, which carries the page itself.
-self.SITE = location.protocol === 'tauri:' || location.hostname === 'tauri.localhost' ? 'https://whenrufree-production.up.railway.app' : '';
+self.OWN = 'https://freethismonth.windthorndevelopment.com';
+self.SITE = location.protocol === 'tauri:' || location.hostname === 'tauri.localhost' ? OWN : '';
 (() => {
   const seen = new Set();
   let left = 10;

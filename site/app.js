@@ -720,7 +720,8 @@ function placeLink() {
 // The link in the names' bubble letters, or the share button, made of particles: a mouse touching it, a tap or a click blows it up,
 // twirling, into Copied to Clipboard and copies the link (site/namefont.js).
 // In the app (app/), the clipboard is native: no click or focus needed, so any touch can copy. In a browser, the browser's rules.
-const home = SITE || location.origin, here = () => home + location.pathname;  // a link is always the site's own, in the app too
+// A link is always the site's own: from the iPhone app, and from Railway's address, where the Android app and older links still are.
+const home = SITE || location.hostname.endsWith('.up.railway.app') ? OWN : location.origin, here = () => home + location.pathname;
 const clip = window.__TAURI__?.clipboardManager || navigator.clipboard;
 const copy = u => clip ? clip.writeText(u).then(() => true, () => false) : Promise.resolve(false), copyLink = () => copy(here());
 const SHARE = 'M12 3v12M7.5 7.5 12 3l4.5 4.5M5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12';
