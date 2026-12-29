@@ -1,3 +1,5 @@
 # Builds stay on H:, off the nearly full C:. The phone app has its own (app/src-tauri/.cargo); the image doesn't get this file.
 [build]
 target-dir = "H:/dev/cargo-build/freethismonth-server"
+# Each copy of this repo keeps its own cache: sharing one, cargo ran the tests on another copy's page (2026-12-28).
+build-dir = "H:/dev/cargo-build/freethismonth-server/{workspace-path-hash}"
