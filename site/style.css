@@ -73,6 +73,8 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 /* The candle's flash: under its foot, its right edge on the squares', quick */
 .tt.fl{top:68px;bottom:auto;left:auto;right:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));z-index:6;white-space:nowrap;transform:none;animation:fl 1.3s ease-out forwards}
 @media (max-width:819px){.tt.fl{right:calc(50% - min(100%, 400px) / 2)}}
+/* A control's description: the same pill over it, placed by the script, over the shelf too */
+.tt.say{position:fixed;bottom:auto;z-index:40;white-space:nowrap;transform:none;animation:fl 1.3s ease-out forwards}
 /* Top left, from the squares' corner to the wheel, centred on the wheel's line: the maker's pen and, under it, the toggle that
    makes the title the link, both filled squares like the days; the title beside them. A title too long for the corner draws smaller */
 .ttl{position:absolute;top:0;height:64px;left:calc(50% - 3.5 * var(--cell) - 3 * var(--gap));right:calc(50% + 40px);z-index:5;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);white-space:nowrap;user-select:none;-webkit-touch-callout:none}
@@ -109,12 +111,24 @@ main:not(.marks) .mk{display:none}  /* + and x only on a new schedule before the
 .shelf .shut{flex:none;width:44px;height:44px;color:var(--mute)}
 .shelf .anew{width:44px;height:44px;place-items:center start}
 .shelf .anew svg{width:32px;height:32px}
-.shelf .order{display:grid;place-items:center;height:44px;padding:0 2px}  /* the order switch: clock (recently used) and sparkle (newest), the knob under the one in use */
-.shelf .order svg{width:64px;height:32px}
-.order .trk{fill:none;stroke:var(--line);stroke-width:2}
-.order .knob{fill:var(--wk0)}
-.order :is(path,circle){fill:none;stroke:var(--mute);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.order[aria-pressed=false] .used :is(path,circle),.order[aria-pressed=true] .newest path{stroke:var(--bg)}  /* on the knob: cut out */
+.shelf :is(.order,.sayt){display:grid;place-items:center;height:44px;padding:0 2px}  /* the order switch: clock (recently used) and sparkle (newest), the knob under the one in use; descriptions the same */
+.shelf :is(.order,.sayt) svg{width:64px;height:32px}
+:is(.order,.sayt) .trk{fill:none;stroke:var(--line);stroke-width:2}
+:is(.order,.sayt) .knob{fill:var(--wk0)}
+:is(.order,.sayt) :is(path,circle){fill:none;stroke:var(--mute);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.order[aria-pressed=false] .used :is(path,circle),.order[aria-pressed=true] .newest path,
+.sayt[aria-pressed=false] .off path,.sayt[aria-pressed=true] .on path{stroke:var(--bg)}  /* on the knob: cut out */
+/* Settings: a toggle like the work days (outlined, grey sliders; open, filled in the day colour with them cut out), and under the top row its switches */
+.shelf .gear{display:grid;place-items:center;width:44px;height:44px}
+.gear svg{width:32px;height:32px}
+.gear rect{fill:none;stroke:var(--line);stroke-width:2}
+.gear path{fill:none;stroke:var(--mute);stroke-width:2.6;stroke-linecap:round}
+.gear circle{fill:var(--bg);stroke:var(--mute);stroke-width:2.2}
+.gear[aria-pressed=true] rect{fill:var(--wk0);stroke:var(--wk0)}
+.gear[aria-pressed=true] path{stroke:var(--bg)}
+.gear[aria-pressed=true] circle{fill:var(--wk0);stroke:var(--bg)}
+.shelf .set{display:flex;justify-content:center;flex:none;width:min(100%, 320px);padding:0 6px}
+.shelf .set[hidden]{display:none}
 .shelf .it{position:relative;display:flex;align-items:center;gap:8px;flex:none;width:min(100%, 320px);padding:6px;border-radius:10px;background:var(--b);color:var(--k);font-size:15px;box-shadow:0 0 0 1px var(--l)}
 .shelf .it a{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit;text-decoration:none;border-radius:6px;user-select:none;-webkit-touch-callout:none}
 .shelf .tx{position:relative;display:flex;min-width:0;padding-right:.9em}  /* a title being written, our underscore after it */

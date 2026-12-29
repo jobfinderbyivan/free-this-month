@@ -200,6 +200,7 @@ function titleOpts() {
   if (tmode === 'opts' || tnext === 'opts') return;
   tback = tmode === 'tuck' ? 'tuck' : 'title';  // where the icons go back to
   swap('opts');
+  say(app.querySelector('.ttl'), 'Shows the title options');
 }
 let titleHold = 0, titleHeld = false;
 const goTo = () => history.replaceState(null, '', '/s/' + (S.alias || S.slug));
@@ -282,13 +283,21 @@ function markWork() {
   });
 }
 // The order switch: a clock (most recently used first) and a sparkle (newest first) side by side, the knob under the one in use.
+// Settings, opened by the toggle beside the close: for now one switch, descriptions off (a bubble struck through) or on (a
+// bubble with lines), drawn like the order switch.
+const GEAR = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="4" y="4" width="36" height="36" rx="6"/>'  // sliders
+  + '<path d="M12 15h20M12 22h20M12 29h20"/><circle cx="26" cy="15" r="3"/><circle cx="17" cy="22" r="3"/><circle cx="23" cy="29" r="3"/></svg>';
+const BUBBLE = dx => `M${11 + dx} 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V22h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z`;
+const SAYS = on => '<svg viewBox="0 0 72 36" aria-hidden="true"><rect class="trk" x="1" y="1" width="70" height="34" rx="10"/>'
+  + `<rect class="knob" x="${on ? 37 : 3}" y="3" width="32" height="30" rx="8"/>`
+  + `<g class="off"><path d="${BUBBLE(0)}M10 8.5L28 26.5"/></g><g class="on"><path d="${BUBBLE(34)}M49 14.5h8M49 18h5"/></g></svg>`;
 const ORDER = byNew => '<svg viewBox="0 0 72 36" aria-hidden="true"><rect class="trk" x="1" y="1" width="70" height="34" rx="10"/>'
   + `<rect class="knob" x="${byNew ? 37 : 3}" y="3" width="32" height="30" rx="8"/>`
   + '<g class="used"><circle cx="19" cy="18" r="8"/><path d="M19 13.5V18l3 2"/></g>'
   + '<g class="newest"><path d="M53 9C53.7 14.7 56.3 17.3 62 18 56.3 18.7 53.7 21.3 53 27 52.3 21.3 49.7 18.7 44 18 49.7 17.3 52.3 14.7 53 9Z"/></g></svg>';
-// Over the cards: a new schedule (the same button as under the squares), the order toggle and the close. Each card opens its schedule, and
+// Over the cards: a new schedule (the same button as under the squares), the order toggle, settings and the close. Each card opens its schedule, and
 // its share button copies that schedule's link, flashing Copied to Clipboard in place of the title.
-function openShelf() {
+function openShelf(set = false) {
   const v = document.createElement('div');
   v.className = 'shelf';
   v.setAttribute('role', 'dialog');
@@ -299,7 +308,10 @@ function openShelf() {
   if (byNew) list.sort((a, b) => (b[2] || 0) - (a[2] || 0));
   v.innerHTML = `<div class="top"><button class="anew" aria-label="New schedule">${NEW}</button>`
     + `<button class="order" aria-label="Newest first" aria-pressed="${byNew}">${ORDER(byNew)}</button>`
+    + `<button class="gear" aria-label="Settings" aria-pressed="${set}">${GEAR}</button>`
     + `<button class="shut" aria-label="Close">${svg('x')}</button></div>`
+    + `<div class="set" role="group" aria-label="Settings"${set ? '' : ' hidden'}>`
+    + `<button class="sayt" aria-label="Descriptions" aria-pressed="${saying()}">${SAYS(saying())}</button></div>`
     + list.map(([s, t]) => {
       const { bg, wk0, ink, line } = paint(s).THEME, name = t ? esc(t) : 'Schedule';
       return `<div class="it${s === S.slug ? ' here' : ''}" style="--b:${bg};--d:${wk0};--k:${ink};--l:${line}">`
@@ -360,6 +372,7 @@ app.addEventListener('pointerdown', e => {
     sinput.value = card.was;
     drawCard();
     buzz(12);
+    say(a, 'Renames it for everyone');
   }, 450);
 });
 addEventListener('pointermove', e => cardAt && Math.hypot(e.clientX - cardAt[0], e.clientY - cardAt[1]) > 10 && clearTimeout(cardHold));
@@ -528,6 +541,7 @@ function openBoom() {
   if (app.querySelector('.boom-menu') || !app.querySelector('button.fuse')) return;
   app.insertAdjacentHTML('beforeend', `<div class="boom-menu"><button class="cracker" aria-label="Delete now">${CRACKER}</button></div>`);
   app.querySelector('.cracker').focus();
+  say(app.querySelector('.cracker'), 'Deletes this schedule now');
 }
 function closeBoom() {
   const m = app.querySelector('.boom-menu'), had = m?.contains(document.activeElement);
@@ -846,6 +860,7 @@ function landed() {
   changed();
 }
 function roll(power = 0) {  // power: a throw from a long hold, in double taps' worth
+  say(app.querySelector('.roll'), 'Spins a random name');
   const now = performance.now(), dbl = power > 0 || now - lastTap < 350;
   lastTap = dbl ? 0 : now;
   if (mode === 'rest') { names = wheelNames(); before = S.name; }
@@ -919,18 +934,36 @@ function step(c) {
   c.setAttribute('aria-pressed', ARIA[to]);
   c.classList.remove('pop'), c.offsetWidth, c.classList.add('pop');  // restarts the mark's flash (the reflow between counts)
   if (!to) flash(c);
+  else if (saying()) flash(c, text(to === 'yes' ? 'FREE' : 'NOT FREE'));
   buzz(8);
   changed();
 }
 
-// Back to tentative: the word shows for a moment above the day, then the day is blank.
-function flash(c) {
+// Back to tentative: the word shows for a moment above the day, then the day is blank. To yes or no, FREE or NOT FREE does
+// the same, unless descriptions are off.
+function flash(c, w = TT) {
   app.querySelectorAll('.tt').forEach(e => e.remove());
-  c.insertAdjacentHTML('beforeend', `<span class="tt" aria-hidden="true">${TT}</span>`);
+  c.insertAdjacentHTML('beforeend', `<span class="tt" aria-hidden="true">${w}</span>`);
   const t = c.lastChild, r = t.getBoundingClientRect(), b = app.getBoundingClientRect();
   t.style.marginLeft = Math.max(0, b.left - r.left) - Math.max(0, r.right - b.right) + 'px';  // keep it inside the page at the edges
   t.addEventListener('animationend', () => t.remove());
 }
+
+// A description: what a control does, flashed on TENTATIVE's ink pill over it (under it, near the top of the screen) as it is
+// used. The shelf's settings turn them off on this device (localStorage `ftm-say`); TENTATIVE and the candle's setting always show.
+const SAY = 'ftm-say', saying = () => disk(l => l.getItem(SAY)) !== 'off';
+function say(el, words, always) {
+  if (!el?.isConnected || !always && !saying()) return;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return;  // hidden
+  document.querySelectorAll('.say').forEach(e => e.remove());
+  document.body.insertAdjacentHTML('beforeend', `<span class="tt say" aria-hidden="true">${text(words)}</span>`);
+  const t = document.body.lastChild, w = t.offsetWidth, h = t.offsetHeight, up = r.top - h - 6;
+  t.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+  t.style.top = (up < 6 ? r.bottom + 6 : up) + 'px';
+  t.addEventListener('animationend', () => t.remove());
+}
+const DAY_NAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // Swipe, trackpad, arrow keys or a dot: one week at a time, from the first week to the schedule's last.
 // The week beside comes in next to this one, like pages side by side, from a copy of the grid laid over it. Nothing fades.
@@ -991,6 +1024,7 @@ function setWeek(w) {
     shift(ghost, 0);
     if (f) refocus = app.querySelector(`.c.ed[data-i="${+f.dataset.i + 7 * (w - was)}"]`);
     sync();
+    say(app.querySelector('.dots'), 'Moves to week ' + (w + 1));
   }
   landing = setTimeout(land, 240);  // one-shot, just past the slide
 }
@@ -1023,7 +1057,7 @@ app.addEventListener('pointerdown', e => {
   drag = false;
   clearTimeout(holdT);
   // Holding one of my squares, once there's a name: the whole name shows selected, and lifting the finger opens the keyboard.
-  if (c && !sliding && (!input.disabled || c.dataset.i % 7 === 0)) holdT = setTimeout(() => { holding = true; buzz(12); showName(); }, 450);
+  if (c && !sliding && (!input.disabled || c.dataset.i % 7 === 0)) holdT = setTimeout(() => { holding = true; buzz(12); showName(); say(c, S.name ? 'Edits your name' : 'Types your name'); }, 450);
 });
 addEventListener('pointermove', e => {
   const g = grid();
@@ -1090,7 +1124,7 @@ addEventListener('keydown', e => {
 app.addEventListener('click', e => {  // a tap on the title tucks it into the quill
   if (!e.target.closest('.ttl .tx') || document.activeElement === tinput) return;
   if (titleHeld) titleHeld = false;
-  else swap('tuck');
+  else say(e.target.closest('.ttl .tx'), 'Hides the title in the quill'), swap('tuck');
 });
 app.addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -1109,17 +1143,32 @@ app.addEventListener('click', async e => {
     else lightFuse();
   } else if (b.matches('.kept')) {
     openShelf();
+    say(app.querySelector('.shelf .top'), 'Lists your schedules on this device');
   } else if (b.matches('.order')) {  // the other order, kept on this device
-    keep(SORT, disk(l => l.getItem(SORT)) === 'new' ? 'used' : 'new');
+    const byNew = disk(l => l.getItem(SORT)) !== 'new', set = !b.closest('.shelf').querySelector('.set').hidden;
+    keep(SORT, byNew ? 'new' : 'used');
     b.closest('.shelf').remove();
-    openShelf();
+    openShelf(set);
     app.querySelector('.shelf .order').focus({ preventScroll: true });
+    say(app.querySelector('.shelf .order'), byNew ? 'Sorts newest first' : 'Sorts by last used');
+  } else if (b.matches('.gear')) {  // settings, under the top row
+    const set = b.closest('.shelf').querySelector('.set'), open = set.hidden;
+    set.hidden = !open;
+    b.setAttribute('aria-pressed', open);
+    if (open) say(b, 'Shows settings');
+  } else if (b.matches('.sayt')) {  // descriptions on or off, on this device; this one says so either way
+    const on = !saying();
+    keep(SAY, on ? 'on' : 'off');
+    b.setAttribute('aria-pressed', on);
+    b.innerHTML = SAYS(on);
+    say(b, on ? 'Turns descriptions on' : 'Turns descriptions off', true);
   } else if (b.matches('.wday')) {
     const w = workDays(), g = +b.dataset.g, on = !w.has(g);
     on ? w.add(g) : w.delete(g);
     keep(WORK, [...w]);
     b.setAttribute('aria-pressed', on);
     markWork();
+    say(b, (on ? 'Marks ' : 'Unmarks ') + DAY_NAME[g] + 's as work days');
   } else if (b.matches('.shut')) {
     b.closest('.shelf').remove();
     behind(false);
@@ -1133,8 +1182,9 @@ app.addEventListener('click', async e => {
     a.t = setTimeout(() => { a.innerHTML = a.was; a.was = null; }, 1300);
   } else if (b.matches('.pen')) {
     if (titleHeld) titleHeld = false;  // the hold brought the icons out; the lift is not a tap
-    else if (tmode === 'tuck' && S.title.trim()) swap('title');  // the title comes back out of the quill
+    else if (tmode === 'tuck' && S.title.trim()) say(b, 'Shows the title'), swap('title');  // the title comes back out of the quill
     else {  // write: inside the tap, so a phone opens its keyboard
+      say(b, 'Writes a title');
       clearTimeout(swapT);
       [tmode, tnext] = ['title', ''];
       tinput.focus({ preventScroll: true });
@@ -1142,13 +1192,17 @@ app.addEventListener('click', async e => {
       showTitle();  // a window without focus gets no focus event
     }
   } else if (b.matches('.tdel')) {  // the title goes, and the quill is back
+    say(b, 'Deletes the title');
     [S.title, tinput.value, tmode] = ['', '', 'title'];
     showTitle();
     clearTimeout(titleT);
     saveTitle();
-  } else if (b.matches('.alias')) {
-    setAlias(!S.alias);
+  } else if (b.matches('.alias')) {  // said once it worked: a name already taken only shakes
+    const on = !S.alias;
+    setAlias(on).then(() => !!S.alias === on && say(app.querySelector('.alias') || app.querySelector('.ttl'),
+      on ? 'Makes the title the link' : 'Makes the code the link'));
   } else if (b.matches('.cracker')) {
+    if (!b.nextElementSibling) say(b, 'Confirm deletes it for everyone');
     if (!b.nextElementSibling) b.insertAdjacentHTML('afterend', `<button class="sure" aria-label="Confirm">${text('Confirm')}</button>`), b.nextElementSibling.focus();
   } else if (b.matches('.sure')) {
     blowUp(b.previousElementSibling);
@@ -1158,10 +1212,12 @@ app.addEventListener('click', async e => {
     await sendFuse();
     location.href = '/';
   } else if (b.matches('.go')) {
+    say(b, b.dataset.act === 'create' ? 'Tries making it again' : 'Joins with your name and days');
     act(b);
   } else if (b.matches('.link')) {
     b.blow?.(e.clientX, e.clientY);  // inside the click, so every browser lets it copy
   } else if (b.matches('.x')) {
+    say(b, 'Takes you off this schedule');
     xDown = false;
     try { await api('DELETE', `/${S.slug}/rows/${S.mine.id}`, null, S.mine.tok); } catch (e) { if (e !== 404) return; }  // kept till it's gone
     forget();

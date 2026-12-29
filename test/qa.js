@@ -163,6 +163,24 @@ const steps = [
     $('.shelf .shut').click();
     await until(() => !$('.shelf'), 'the shelf closed');
   }],
+  ['a control says what it does, and the shelf\'s settings turn that off', async () => {
+    $('.kept').click();
+    await until(() => $('.shelf'), 'the shelf');
+    const said = () => $$('.say').length, wday = () => $('.shelf .wday[data-g="2"]');
+    wday().click();
+    eq(said(), 1, 'a work day toggle described');
+    $('.shelf .gear').click();
+    if ($('.shelf .set').hidden) throw new Error('settings did not open');
+    $('.shelf .sayt').click();
+    eq([localStorage.getItem('ftm-say'), said()], ['off', 1], 'descriptions off, and that one said so');
+    $$('.say').forEach(e => e.remove());
+    wday().click();
+    eq(said(), 0, 'no description once they are off');
+    $('.shelf .sayt').click();
+    eq(localStorage.getItem('ftm-say'), 'on', 'descriptions back on');
+    $('.shelf .shut').click();
+    await until(() => !$('.shelf'), 'the shelf closed');
+  }],
   ['a visitor joins with the wheel\'s name and a marked day', async () => {
     localStorage.removeItem('ftm:' + slug);  // this frame is now someone else's device
     await open('/s/' + slug);
