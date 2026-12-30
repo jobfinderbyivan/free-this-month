@@ -54,8 +54,9 @@ const gone = async res => res.status === 404 && (await res.clone().json().catch(
 self.addEventListener('fetch', e => {
   const r = e.request;
   const url = new URL(r.url);
-  // /health is never kept: offline it must fail, or the page would compare its version with an old answer and reload for nothing
-  if (r.method !== 'GET' || url.origin !== location.origin || url.pathname === '/health') return;
+  // /health is never kept: offline it must fail, or the page would compare its version with an old answer and reload for nothing.
+  // A schedule's live stream (listen() in app.js) never ends, so it goes straight through.
+  if (r.method !== 'GET' || url.origin !== location.origin || url.pathname === '/health' || r.headers.get('accept') === 'text/event-stream') return;
   const page = r.mode === 'navigate' && PAGE.test(url.pathname), key = page ? '/' : r;  // every page is index.html: one copy serves them all
   const kept = () => caches.match(key);
   e.respondWith(fetch(r).then(async res => {

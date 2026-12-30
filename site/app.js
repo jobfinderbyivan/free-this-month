@@ -94,15 +94,17 @@ const inSquare = (s, col) => {
 const ARIA = { '': 'mixed', yes: 'true', no: 'false' }, TT = text('TENTATIVE');
 
 // One person per device per schedule: `mine` is {id, tok, row, pend} from localStorage (row: the last the server took; pend: not
-// yet sent); name/mask/no are my row, saved or not.
+// yet sent); name/mask/no are my row, saved or not. Rows show in the order they joined, the same for everyone: `at` is where mine
+// sits among the others (-1: last, as a row not in yet).
 // A new schedule spans 4 weeks; the page shows one at a time, and a week's dot appears once anyone marks a day in it.
-const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
+const S = { title: '', alias: null, slug: null, start: iso(new Date()), days: 28, rows: [], at: -1, mine: null, name: '', mask: 0, no: 0, week: 0, maker: null, fuse: 0, endAt: 0 };
 const store = () => 'ftm:' + S.slug;
 let cols = [], timer = null, tapped = null, making = false, made = false, linked = false, linkGone = false;  // made: on this page
 
+const ME = slug();  // this page, to the server: its changes carry it, so the live stream (listen()) doesn't echo them back here
 async function api(method, path, body, tok) {
   const r = method === 'GET' ? await ask(path.slice(1)) : await fetch(SITE + '/api/schedules' + path, { method, body: body && JSON.stringify(body), keepalive: !SITE,
-    headers: { 'Content-Type': 'application/json', ...(tok && { 'Edit-Token': tok }) } });
+    headers: { 'Content-Type': 'application/json', Page: ME, ...(tok && { 'Edit-Token': tok }) } });
   if (r.status === 400 || r.status >= 500) self.report?.('api', `${method} ${r.status} ${(await r.json().catch(() => ({}))).error || ''}`, '/api/schedules' + path);
   if (!r.ok) throw r.status === 404 && !await gone(r) ? 503 : r.status;
   return read(r);
@@ -144,12 +146,12 @@ input.addEventListener('blur', e => {
 });
 
 // The schedule's title, top left, centred on the wheel's line. The icons hide in the title and the title hides in the quill:
-// a tap on the title tucks it into the quill, a tap on the quill brings it back out. For the maker: with no title the quill
-// alone, a tap to write one (the keyboard on a hidden input, a rounded underscore blinking where the next letter goes); the
-// first letter hides the quill, and while writing the link toggle shows beside the title. Holding the title, or the quill
-// it's tucked in, brings the icons out: the quill (write), the link toggle and delete (the title goes, the quill comes back).
-// A tap elsewhere or Escape puts them away. The toggle makes the title the schedule's link (its name-address), if no other
-// schedule has it; the link follows the title as it changes.
+// a tap on the title tucks it into the quill, a tap on the quill brings it back out. Anyone with its link writes it, for
+// everyone: with no title the quill alone, a tap to write one (the keyboard on a hidden input, a rounded underscore blinking
+// where the next letter goes); the first letter hides the quill. Holding the title, or the quill it's tucked in, brings the
+// icons out: the quill (write) and delete (the title goes, the quill comes back), and for the maker the link toggle, which also
+// shows beside the title while they write. A tap elsewhere or Escape puts them away. The toggle makes the title the schedule's
+// link (its name-address), if no other schedule has it; the link follows the title as anyone changes it.
 const tinput = Object.assign(document.createElement('template'), { innerHTML: '<input class="ni" maxlength="40" autocomplete="off" '
   + 'autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Title">' }).content.firstChild;
 const PEN = '<svg viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" rx="6"/>'
@@ -168,15 +170,15 @@ const addr = t => t.normalize('NFKD').replace(/\p{M}/gu, '').trim().replace(/\s+
 function showTitle() {
   const el = app.querySelector('.ttl');
   if (!el) return;
-  const on = document.activeElement === tinput, m = isMaker(), has = !!S.title.trim();
-  tinput.disabled = !m;  // only the maker writes it
+  const on = document.activeElement === tinput, m = isMaker(), w = !!S.slug, has = !!S.title.trim();
+  tinput.disabled = !w;  // anyone, once the schedule is made
   const us = '<i class="us"></i>', pen = `<button class="pen" aria-label="Title">${PEN}${on && !S.title ? us : ''}</button>`;  // empty: the underscore under the quill
   const link = `<button class="alias${S.alias ? ' on' : ''}${has ? '' : ' none'}" aria-label="Title as the link" aria-pressed="${!!S.alias}">${LINK}</button>`;
   const tx = `<span class="tx"${S.title ? ` role="heading" aria-level="1" aria-label="${esc(S.title)}"` : ''}>`
     + `${text(S.title)}${on && S.title ? us : ''}</span>`;
   el.innerHTML = on ? (S.title ? '' : pen) + tx + (m ? link : '')  // writing: the quill goes with the first letter
-    : !has ? (m ? pen : '')
-    : tmode === 'opts' && m ? pen + link + DEL
+    : !has ? (w ? pen : '')
+    : tmode === 'opts' && w ? pen + (m ? link : '') + DEL
     : tmode === 'tuck' ? pen
     : tx;
 }
@@ -217,14 +219,14 @@ tinput.addEventListener('blur', () => {
   setTimeout(showTitle);
   clearTimeout(titleT);
   if (titleT || S.title !== hasTitle) saveTitle();
-  else if (isMaker() && S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // saved mid-word: the link follows now
+  else if (S.alias && addr(S.title) !== S.alias) setAlias(!!addr(S.title));  // saved mid-word: the link follows now
 });
 let hasTitle = '';  // the title as the server has it
-async function saveTitle() {  // true once the server has it (the maker's corner, or anyone in it from the shelf)
+async function saveTitle() {  // true once the server has it (from the corner, or from the shelf)
   titleT = 0;
-  if (!S.slug || !S.mine) return false;
+  if (!S.slug) return false;
   const t = S.title;
-  if (!await api('PUT', '/' + S.slug, { title: t }, S.mine.tok).then(() => true, () => false)) {
+  if (!await api('PUT', '/' + S.slug, { title: t }, S.mine?.tok).then(() => true, () => false)) {
     if (S.title === t && document.activeElement !== tinput) [S.title, tinput.value] = [hasTitle, hasTitle], showTitle();  // the old one comes back
     return false;
   }
@@ -235,7 +237,7 @@ async function saveTitle() {  // true once the server has it (the maker's corner
   return true;
 }
 async function setAlias(on) {
-  const a = on ? addr(S.title) : null, tok = S.mine.tok;
+  const a = on ? addr(S.title) : null, tok = S.mine?.tok;
   if (on && !a) return nope();
   try {
     await api('PUT', '/' + S.slug, { alias: a }, tok);
@@ -322,13 +324,24 @@ function openShelf(set = false) {
   app.append(v);
   behind(true);
   v.querySelector('.shut').focus({ preventScroll: true });
+  // Each name as it is now (anyone may have renamed it since this device last opened it); one found gone comes off the shelf.
+  // shortcut: one look-up per card each time the shelf opens; a server call for all of them if shelves grow long
+  for (const it of v.querySelectorAll('.it:not(.here)')) {
+    const a = it.firstChild, s = it.lastChild.dataset.s;
+    api('GET', '/' + s).then(d => {
+      const t = d.title || '';
+      if (shelf().find(e => e[0] === s)?.[1] === t || card?.a === a || a.was) return;  // the same, being written, or Copied to Clipboard showing
+      titled(s, t);
+      a.innerHTML = '<i></i>' + (t ? text(t) : '');
+      a.setAttribute('aria-label', t || 'Schedule');
+    }, e => e === 404 && (shelve(s), it.remove()));
+  }
 }
 const behind = on => { for (const c of app.children) if (!c.matches('.shelf')) c.inert = on; };  // under the open shelf: out of reach
 
-// Holding a card, on a schedule this device is in (has a row in), writes its title there, for everyone: lifting the finger opens
-// the keyboard on a hidden input, and our underscore follows the letters. Enter or a tap off it keeps it, and the link follows
-// the title, as on the schedule itself; if it can't be saved (offline, say), the old title comes back. Schedules only looked at:
-// a hold does nothing.
+// Holding a card writes its title there, for everyone: lifting the finger opens the keyboard on a hidden input, and our
+// underscore follows the letters. Enter or a tap off it keeps it, and the link follows the title, as on the schedule itself; if
+// it can't be saved (offline, say), the old title comes back.
 const sinput = tinput.cloneNode();
 // shortcut: the drawn underscore always sits at the end, so the real caret is pinned there too, as for the name (ui-23)
 for (const el of [tinput, sinput]) el.addEventListener('keyup', () => el.selectionStart === el.selectionEnd && el.setSelectionRange(1e3, 1e3));
@@ -358,15 +371,14 @@ sinput.addEventListener('blur', async () => {
 });
 app.addEventListener('pointerdown', e => {
   clearTimeout(cardHold);
-  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s, mine = s && kept('ftm:' + s);
-  if (e.button || !mine || card) return;
+  const a = e.target.closest('.shelf .it a'), s = a?.nextElementSibling.dataset.s;
+  if (e.button || !s || card) return;
   cardAt = [e.clientX, e.clientY];
-  const member = s === S.slug ? Promise.resolve(S.mine && { title: S.title, alias: S.alias })
-    : api('GET', '/' + s).then(d => d.rows.some(r => r.id === mine.id) && d, () => null);
+  const now = s === S.slug ? Promise.resolve({ title: S.title, alias: S.alias }) : api('GET', '/' + s).catch(() => null);
   cardHold = setTimeout(async () => {
-    const d = await member;
-    if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the check was on its way: no hold
-    card = { a, s, tok: mine.tok, alias: d.alias, was: d.title || '', held: true };
+    const d = await now;
+    if (!d || !cardAt || !a.isConnected || card) return;  // lifted while the look-up was on its way: no hold
+    card = { a, s, tok: kept('ftm:' + s)?.tok, alias: d.alias, was: d.title || '', held: true };
     clearTimeout(a.t), a.was = null;  // a Copied to Clipboard still showing doesn't come back over the writing (ui-32)
     sinput.value = card.was;
     drawCard();
@@ -437,12 +449,14 @@ async function load() {
   S.mine = kept(store());
   const me = S.mine && d.rows.find(r => r.id === S.mine.id), my = S.mine && (S.mine.pend || S.mine.row || me);
   if (!my) S.mine = null;  // not in this answer and nothing kept (an old copy, or a race with joining): the key stays for the next
+  S.at = S.mine ? d.rows.findIndex(r => r.id === S.mine.id) : -1;
   S.rows = d.rows.filter(r => r.id !== S.mine?.id);
   named = me?.name || my?.name || named;
   if (my) [S.mask, S.no] = [my.mask, my.no || 0];
   if (my && document.activeElement !== input) [S.name, input.value] = [my.name, my.name];  // not while the name is being typed
   render();
   if (S.mine?.pend) clearTimeout(timer), saveMine();
+  if (!feed) listen();
 }
 
 function forget() {
@@ -466,8 +480,9 @@ async function render() {
   };
   let h = cols.map(c => `<div class="h${c.we ? ' we' : ''}" data-w="${c.w}">${c.today ? TODAY : ''}${text(c.wd)}${text(String(c.dn))}</div>`).join('');
   if (S.rows.length) h += cols.map(c => `<div class="s" data-i="${c.i}" data-w="${c.w}"><i></i></div>`).join('');
-  for (const r of S.rows) h += cells(r.mask, r.no || 0, false, r.name, esc(r.name));
-  h += cells(S.mask, S.no, true, S.name);
+  const rows = S.rows.map(r => cells(r.mask, r.no || 0, false, r.name, esc(r.name)));
+  rows.splice(S.at < 0 ? rows.length : S.at, 0, cells(S.mask, S.no, true, S.name));
+  h += rows.join('');
   h += cols.map(c => `<div class="tb" data-w="${c.w}">${c.today ? UP : ''}</div>`).join('');  // always, so nothing below moves
   const fk = focusKey(document.activeElement);
   // What's in use stays: the name and title inputs (a phone keyboard stays open mid-word), an open shelf, the firecracker's menu.
@@ -594,7 +609,7 @@ for (const ev of ['pointermove', 'touchmove', 'pointerup', 'contextmenu', 'click
 app.addEventListener('pointerdown', e => {
   if (document.activeElement === tinput && !e.target.closest('.pen, .ttl')) tinput.blur();
   titleHeld = false;
-  if (!e.button && isMaker() && S.title.trim() && document.activeElement !== tinput && e.target.closest('.ttl .tx, .ttl .pen'))
+  if (!e.button && S.slug && S.title.trim() && document.activeElement !== tinput && e.target.closest('.ttl .tx, .ttl .pen'))
     titleHold = setTimeout(() => { titleHeld = true; buzz(12); titleOpts(); }, 450);
   if (e.button || !e.target.closest('button.fuse')) return;
   fuseDown = true;
@@ -788,6 +803,7 @@ async function create() {
     history.replaceState(null, '', '/s/' + s);
     shelve(s, '');
     render();
+    listen();
     api('GET', '/' + s).catch(() => {});  // so sw.js keeps a copy of it for offline
     if (sent.some((v, i) => v !== [S.name, S.mask, S.no][i])) changed();  // marked while it was on its way: save that too
   } catch (e) {
@@ -1030,7 +1046,7 @@ function setWeek(w) {
 let press = null, drag = false, wx = 0, wlast = -1e9, wdone = false, holdT = 0;
 app.addEventListener('contextmenu', e => {  // a hold is ours, not the system's menu; on the candle it opens the firecracker
   if (e.target.closest('.c, .roll, .ttl, .shelf .it')) e.preventDefault();
-  if (e.target.closest('.ttl .tx, .ttl .pen') && isMaker() && S.title.trim() && document.activeElement !== tinput) {
+  if (e.target.closest('.ttl .tx, .ttl .pen') && S.slug && S.title.trim() && document.activeElement !== tinput) {
     clearTimeout(titleHold);
     titleHeld = true;
     return titleOpts();
@@ -1227,8 +1243,29 @@ app.addEventListener('click', async e => {
 let commit;  // undefined until the first /health answers; null if it failed (opened offline, say)
 const live = async () => SITE ? null : fetch('/health').then(r => r.json()).then(h => h.commit, () => null);
 live().then(c => commit = c);  // the iPhone app's page is its own: it changes with the app
+// While a schedule shows, anyone else's change to it (a day, a name, the title, the candle) reloads it at once: the server says
+// "changed" on an open event stream (`live` in server/src/main.rs), nothing polls. Hidden, the stream closes, and coming back
+// loads it anyway. Dropped while open (a deploy), it opens once more at once and loads what changed meanwhile; refused or
+// offline, it waits for the connection to come back or for the page to show again. Under a finger (a day being tapped, the
+// weeks being swiped), the reload waits for the finger to lift.
+let feed = null, stale = false;
+function listen(back = false) {
+  feed?.close();
+  feed = null;
+  // Framed, it is the QA page (test/qa.html; the app itself is never framed), whose headless run's clock stops while a request is open.
+  if (!S.slug || document.hidden || !self.EventSource || self !== top) return;
+  const f = feed = new EventSource(`${SITE}/api/schedules/${S.slug}/live/${ME}`);
+  f.onopen = () => { f.up = true; if (back) look(); };
+  f.onmessage = look;
+  f.onerror = () => { f.close(); if (feed === f) feed = null, f.up && listen(true); };
+}
+const look = () => press ? stale = true : load();
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => !press && stale && (stale = false, load()));
+addEventListener('online', () => !feed && listen(true));
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {  // leaving: whatever is waiting goes now (keepalive)
+    feed?.close();
+    feed = null;
     sendFuse();
     if (timer || S.mine?.pend) clearTimeout(timer), saveMine();
     return;

@@ -160,6 +160,7 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "fs4",
+ "futures-util",
  "rusqlite",
  "serde_json",
  "sha2",

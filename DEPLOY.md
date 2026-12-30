@@ -30,7 +30,8 @@ Tests, each on its own:
 - `cargo test --manifest-path server/Cargo.toml`: the server and its API (the image runs these too: a red test fails the deploy).
 - `npm test`: `test/icon.test.js` (icon vectors, glyph coverage) and `test/logic.test.js` (the page's pure logic, `site/logic.js`).
 - `py -3 test/qa.py`: QA. A throwaway server (`QA=1`, its own database) and headless Edge click through the whole app: name,
-  days, reload, weeks, title, candle, shelf and work days, a visitor joining, the firecracker. `QA=1` serves the QA page at
+  days, reload, weeks, title, candle, shelf and work days, a visitor renaming it and joining, row order, the firecracker. The live
+  stream isn't in it (headless Edge's virtual clock stops while a request is open): `cargo test` covers it. `QA=1` serves the QA page at
   `/qa` (`test/qa.html`, `test/qa.js`) and lets it hold the app in a frame; production never sets it. Open `/qa` in a visible
   browser on a `QA=1` server to watch it with animations on.
 

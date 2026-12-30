@@ -181,15 +181,28 @@ const steps = [
     $('.shelf .shut').click();
     await until(() => !$('.shelf'), 'the shelf closed');
   }],
-  ['a visitor joins with the wheel\'s name and a marked day', async () => {
+  ['a visitor renames it from the corner, then joins with the wheel\'s name and a marked day', async () => {
     localStorage.removeItem('ftm:' + slug);  // this frame is now someone else's device
     await open('/s/' + slug);
     if ($('.fuse')) throw new Error('a visitor sees the candle while it is off');
+    $('.ttl .tx').dispatchEvent(new W.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));  // a hold
+    await until(() => $('.ttl .pen'), 'the title\'s icons for a visitor');
+    if ($('.ttl .alias')) throw new Error('a visitor sees the link toggle, which is the maker\'s');
+    $('.ttl .pen').click();  // the lift that ends the hold
+    $('.ttl .pen').click();
+    const ti = D.activeElement;
+    if (ti?.tagName !== 'INPUT') throw new Error('the quill did not open the keyboard for a visitor');
+    let from = reqs.length;
+    ti.value = 'Our Trip';
+    ti.dispatchEvent(new W.Event('input', { bubbles: true }));
+    ti.blur();
+    await sent('PUT', '/api/schedules/' + slug, from);
+    eq((await get(slug)).title, 'Our Trip', 'the title a visitor wrote');
     $('.roll').click();
     await until(() => $$('.c.ed .lt svg').length, 'a name for the visitor');
     day(5).click();
     await until(() => !$('.go').hidden, 'the tick to join');
-    const from = reqs.length;
+    from = reqs.length;
     $('.go').click();
     await sent('POST', `/api/schedules/${slug}/rows`, from);
     const d = await get(slug);
@@ -199,6 +212,8 @@ const steps = [
   ['the maker deletes it with the firecracker, and a new schedule opens', async () => {
     localStorage.setItem('ftm:' + slug, JSON.stringify(maker));
     await open('/s/' + slug);
+    // rows in the order they joined, for everyone: the maker's own row stays first, above the visitor's
+    if (!$('.grid:not(.ghost) .c').classList.contains('ed')) throw new Error('the maker\'s row is not first, where it joined');
     $('.fuse').dispatchEvent(new W.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     await until(() => $('.boom-menu .cracker'), 'the firecracker');
     $('.boom-menu .cracker').click();

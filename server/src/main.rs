@@ -14,7 +14,10 @@ use axum::{
     extract::{ConnectInfo, FromRequest, Path, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header::*},
     middleware::{Next, from_fn_with_state},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
     routing::{get, post, put},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior::Immediate, params};
@@ -22,12 +25,14 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
+    convert::Infallible,
     env, fs,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant, SystemTime},
 };
+use tokio::sync::broadcast::{self, error::RecvError};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 #[cfg(test)]
@@ -50,6 +55,7 @@ const APPS: [&str; 2] = ["tauri://localhost", "http://tauri.localhost"];
 const APPLE: &str = r#"{"applinks":{"details":[{"appIDs":["UD85969DR2.com.windthorndevelopment.freethismonth"],"components":[{"/":"/s/*"}]}]}}"#;
 const MAX_BODY: usize = 4096;
 const MAX_SCHEDULES: i64 = 200_000;
+const MAX_LISTENERS: usize = 2_000; // shortcut: pages listening at once (see live()), until more people use it at the same moment
 const MAX_PEOPLE: i64 = 121; // one for each of the wheel's names (NAMES in site/app.js)
 const FUSES: [i64; 5] = [0, 59, 86400, 604800, 2592000]; // off, 59 seconds, a day, a week, 30 days
 const SCHEMA: &str = "PRAGMA journal_mode = WAL;
@@ -70,6 +76,8 @@ struct App {
     commit: String,
     proxy: bool,
     qa: bool,
+    /// Every change to a schedule: (its code, the page that made it).
+    news: broadcast::Sender<(String, String)>,
 }
 struct Db {
     con: Connection,
@@ -248,14 +256,13 @@ fn maker(tx: &Transaction, slug: &str, tok: &str) -> Result<(), Fail> {
     let hash: Option<String> = tx.query_row(&sql, [slug], |r| r.get(0)).optional()?.ok_or(GONE)?;
     if hash.as_deref() == Some(tok) { Ok(()) } else { Err(Fail(StatusCode::FORBIDDEN, "not the maker")) }
 }
-/// Anyone with a row in it: whether they are its maker, and whether it has a name-address now.
+/// Anyone who has its link, in it or not: whether they are its maker, and whether it has a name-address now.
 fn member(tx: &Transaction, slug: &str, tok: &str) -> Result<(bool, bool), Fail> {
     let sql = format!("SELECT s.maker, s.alias IS NOT NULL, (SELECT id FROM people WHERE slug=s.slug AND tok=?2) \
                        FROM schedules s WHERE s.slug=?1 AND {LIVE}");
     let (boss, named, me): (Option<i64>, bool, Option<i64>) =
         tx.query_row(&sql, (slug, tok), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?.ok_or(GONE)?;
-    let me = me.ok_or(Fail(StatusCode::FORBIDDEN, "not in it"))?;
-    Ok((boss == Some(me), named))
+    Ok((me.is_some() && boss == me, named))
 }
 
 impl App {
@@ -276,7 +283,8 @@ impl App {
             add("/qa.js", "text/javascript", test("qa.js")?);
         }
         let db = Mutex::new(Db { con, tidied: Instant::now() });
-        Ok(Arc::new(App { db, hits: Mutex::default(), files, dir, commit: commit(), proxy, qa }))
+        let news = broadcast::channel(256).0;
+        Ok(Arc::new(App { db, hits: Mutex::default(), files, dir, commit: commit(), proxy, qa, news }))
     }
 
     fn router(self: Arc<Self>) -> Router {
@@ -288,6 +296,7 @@ impl App {
             .route("/api/schedules/{slug}", get(read).put(settings).delete(destroy))
             .route("/api/schedules/{slug}/rows", post(join))
             .route("/api/schedules/{slug}/rows/{id}", put(edit).delete(leave))
+            .route("/api/schedules/{slug}/live/{me}", get(live))
             .route("/api/{*rest}", get(|| async { GONE }))
             .fallback(file)
             .layer(from_fn_with_state(self.clone(), guard))
@@ -345,8 +354,14 @@ impl App {
 
 /// Refuses other sites and floods, and puts the security headers on every answer.
 async fn guard(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
-    let (https, ours, elsewhere, ip, limit) = {
+    let (https, ours, elsewhere, ip, limit, wrote) = {
         let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+        // A change to a schedule, and the page that sent it (the Page header, its own random id), for the pages listening to it.
+        let page = h("page").filter(|p| p.len() <= 16 && p.bytes().all(|b| b.is_ascii_alphanumeric())).unwrap_or("");
+        let wrote = matches!(*req.method(), Method::POST | Method::PUT | Method::DELETE)
+            .then(|| req.uri().path().strip_prefix("/api/schedules/"))
+            .flatten()
+            .map(|p| (p.split('/').next().unwrap_or("").to_string(), page.to_string()));
         let ours = APPS.into_iter().find(|a| h("origin") == Some(a));
         let limit = match (req.method(), req.uri().path()) {
             (_, p) if !p.starts_with("/api/") => None,
@@ -361,6 +376,7 @@ async fn guard(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<Socke
             ours.is_none() && h("sec-fetch-site") == Some("cross-site"),
             h("x-real-ip").filter(|_| app.proxy).and_then(|ip| ip.parse().ok()).unwrap_or(peer.ip()),
             limit,
+            wrote,
         )
     };
     let mut res = match limit {
@@ -369,6 +385,9 @@ async fn guard(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<Socke
         Some(l) if !app.allow(l, ip) => Fail(StatusCode::TOO_MANY_REQUESTS, "slow down").into_response(),
         _ => next.run(req).await,
     };
+    if let Some(news) = wrote.filter(|_| res.status().is_success()) {
+        let _ = app.news.send(news); // no one listening is fine
+    }
     let mut set = |k: HeaderName, v| res.headers_mut().insert(k, HeaderValue::from_static(v));
     set(X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(REFERRER_POLICY, "no-referrer");
@@ -380,7 +399,7 @@ async fn guard(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<Socke
     if let (Some(origin), Some(_)) = (ours, limit) {
         set(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
         set(ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, PUT, DELETE");
-        set(ACCESS_CONTROL_ALLOW_HEADERS, "content-type, edit-token");
+        set(ACCESS_CONTROL_ALLOW_HEADERS, "content-type, edit-token, page");
         set(ACCESS_CONTROL_MAX_AGE, "86400");
     }
     res
@@ -560,8 +579,34 @@ async fn leave(State(app): State<Arc<App>>, Path((slug, id)): Path<(String, i64)
     .await
 }
 
-/// The maker changes any of: its self-destruct (fuse), its title, its name-address (alias, null for none). Anyone else in it
-/// changes its title, and its name-address only while it has one, so the link follows their title (the maker turns it on).
+/// While a page shows a schedule it listens here, and hears "changed" whenever anyone else changes it (a day, a name, the title,
+/// the candle; never what): the page then reads it again, as usual. `me` is the page's own random id, which it also sends with
+/// its changes, so it doesn't hear its own. An event stream, not polling: nothing is asked for until something has changed.
+async fn live(State(app): State<Arc<App>>, Path((slug, me)): Path<(String, String)>) -> Answer {
+    if !is_slug(&slug) {
+        return Err(GONE);
+    }
+    if app.news.receiver_count() >= MAX_LISTENERS {
+        return Err(Fail(StatusCode::SERVICE_UNAVAILABLE, "busy")); // the page still reloads it whenever it is opened or comes back
+    }
+    let changes = futures_util::stream::unfold((app.news.subscribe(), slug, me), |(mut news, slug, me)| async move {
+        loop {
+            match news.recv().await {
+                Ok((s, from)) if s == slug && from != me => break,
+                Err(RecvError::Lagged(_)) => break, // missed some, maybe this one's: look again anyway
+                Err(RecvError::Closed) => return None,
+                Ok(_) => {}
+            }
+        }
+        Some((Ok::<_, Infallible>(Event::default().data("changed")), (news, slug, me)))
+    });
+    // The keep-alive is a comment every 15 s on the open stream, so no proxy on the way drops it as idle; nobody asks anything.
+    Ok(Sse::new(changes).keep_alive(KeepAlive::default()).into_response())
+}
+
+/// The maker changes any of: its self-destruct (fuse), its title, its name-address (alias, null for none). Anyone else with
+/// its link, in it or not, changes its title, and its name-address only while it has one, so the link follows their title
+/// (the maker turns it on).
 async fn settings(State(app): State<Arc<App>>, Path(slug): Path<String>, h: HeaderMap, Input(o): Input) -> Answer {
     let fuse = o.get("fuse").map(|f| f.as_i64().filter(|f| FUSES.contains(f)).ok_or(bad("bad fuse"))).transpose()?;
     let title = o.get("title").map(|t| t.as_str().and_then(clean_title).ok_or(bad("bad title"))).transpose()?;

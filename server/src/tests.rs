@@ -180,7 +180,12 @@ async fn the_makers_settings() {
     assert_eq!(t.call("PUT", one, json!({ "title": "Trip" }), &b).await, (200, json!({}))); // anyone in it retitles it
     assert_eq!(t.call("PUT", one, json!({ "title": "Trip", "alias": "Trip" }), &b).await.0, 403); // but the link becomes it by the maker
     assert_eq!(t.call("PUT", one, json!({ "alias": null }), &b).await.0, 403);
-    assert_eq!(t.call("PUT", one, json!({ "title": "Mine" }), &tok('z')).await.0, 403); // not in it
+    for z in [tok('z'), String::new()] { // not in it, or no token at all: anyone with the link retitles it, and only that
+        assert_eq!(t.call("PUT", one, json!({ "title": "Mine" }), &z).await, (200, json!({})));
+        assert_eq!(t.call("PUT", one, json!({ "fuse": 59 }), &z).await.0, 403);
+        assert_eq!(t.call("PUT", one, json!({ "alias": "Mine" }), &z).await.0, 403);
+    }
+    assert_eq!(t.call("PUT", one, json!({ "title": "Trip" }), &b).await.0, 200);
     assert_eq!(t.get(one).await.1["title"], "Trip");
     for junk in [json!({ "fuse": 60 }), json!({ "fuse": 59.0 }), json!({ "title": "x".repeat(41) }), json!({ "title": null }),
         json!({ "alias": "Team Dinner" }), json!({ "alias": "Team\n" }), json!({ "alias": "" }), json!({})] {
@@ -337,7 +342,7 @@ async fn only_our_app_may_call_from_elsewhere() {
     let app = [("origin", APPS[0]), ("sec-fetch-site", "cross-site")];
     let (code, h, _) = t.raw("OPTIONS", "/api/schedules", "", &app).await;
     assert_eq!((code, &h["access-control-allow-origin"], &h["access-control-allow-headers"]),
-        (204, &HeaderValue::from_static(APPS[0]), &HeaderValue::from_static("content-type, edit-token")));
+        (204, &HeaderValue::from_static(APPS[0]), &HeaderValue::from_static("content-type, edit-token, page")));
     let (code, h, _) = t.raw("POST", "/api/schedules", &body, &app).await;
     assert_eq!((code, &h["access-control-allow-origin"]), (201, &HeaderValue::from_static(APPS[0])));
     let other = [("origin", "https://evil.example"), ("sec-fetch-site", "cross-site")];
@@ -363,4 +368,29 @@ fn a_failed_clear_out_blocks_nothing() {
     con.execute_batch("ALTER TABLE p RENAME TO people").unwrap();
     expire(&con).unwrap();
     assert_eq!(con.query_row("SELECT COUNT(*) FROM schedules", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[tokio::test]
+async fn pages_hear_each_others_changes() {
+    use futures_util::StreamExt;
+    let t = T::new();
+    t.make("AbCdE12345", TOK).await;
+    t.make("Other12345", &tok('o')).await;
+    let app = t.0.clone().router().layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 1))));
+    let req = Request::get("/api/schedules/AbCdE12345/live/mine").body(Body::empty()).unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert_eq!((res.status(), &res.headers()[CONTENT_TYPE]), (StatusCode::OK, &HeaderValue::from_static("text/event-stream")));
+    let mut events = res.into_body().into_data_stream();
+    let title = async |page: &str, slug: &str, fuse: &str| {
+        let body = format!(r#"{{"title":"Trip"{fuse}}}"#);
+        t.raw("PUT", &format!("/api/schedules/{slug}"), &body, &[("edit-token", &tok('o')), ("page", page)]).await.0
+    };
+    assert_eq!(title("mine", "AbCdE12345", "").await, 200); // its own change: not heard
+    assert_eq!(title("theirs", "AbCdE12345", r#","fuse":59"#).await, 403); // refused: nothing changed
+    assert_eq!(title("theirs", "Other12345", "").await, 200); // another schedule
+    assert_eq!(title("theirs", "AbCdE12345", "").await, 200); // heard
+    let got = tokio::time::timeout(Duration::from_millis(300), events.next()).await.expect("an event").unwrap().unwrap();
+    assert_eq!(&got[..], b"data: changed\n\n");
+    assert!(tokio::time::timeout(Duration::from_millis(300), events.next()).await.is_err(), "only the one");
+    assert_eq!(t.get("/api/schedules/AbCdE-2345/live/x").await.0, 404); // not a schedule's code: nothing to listen to
 }
